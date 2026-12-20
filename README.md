@@ -2,7 +2,8 @@
 
 A small Rust/wgpu rendering testbed that runs in the browser through WebAssembly.
 It owns GPU initialization and frame submission, with egui overlaid for debugging.
-The starting scene is a lit cube and ground plane with an orbit camera.
+The scene is a seeded dungeon with a tile editor, an orbit camera for inspection,
+and a first-person walkthrough with wall collision.
 
 ## Setup
 
@@ -38,14 +39,29 @@ After editing Rust or WGSL, run `trunk build` again and refresh Chrome. Use
 `trunk build --release` for an optimized bundle. Settings reset on refresh.
 `cargo run` only prints browser startup guidance; there is no native viewer yet.
 
-## Controls
+## Dungeon workshop
 
-- Left-drag outside the debug panel to orbit; scroll or use the trackpad to zoom.
-- Use **Reset camera** to restore the initial view.
-- Change the cube color, direction toward the light, intensity, background, and
-  cube rotation in the debug panel. Colors are linear RGB; output uses an sRGB view.
-- Frame interval and FPS are smoothed browser frame timings, **not GPU timings**.
-  Adapter information may be limited by browser privacy settings.
+- **Generate** builds a reproducible 40 × 40 dungeon from the numeric seed.
+  **Next seed** increments the seed and generates another layout. Fourteen
+  rectangular rooms are connected by L-shaped corridors; rooms may overlap.
+- In **Edit**, select **Floor**, **Wall**, or **Spawn**, then click or drag on
+  the overhead map. The 3D geometry updates immediately. Green marks spawn.
+  The outer wall and spawn tile cannot be erased. Spawn can only be placed on
+  floor. Manual edits may disconnect rooms; generation produces connected floor.
+- Outside the panel, left-drag to orbit the scene and scroll to zoom.
+- Choose **Walk** to start at spawn. Use **WASD** or **arrow keys** to move,
+  and **left-drag outside the panel** to look around. Yellow on the map shows
+  your position and facing direction. Movement stays on the floor and slides
+  along walls; there is no jumping or gravity. Walk mode disables tile editing.
+- **Esc** or **Edit** returns to editing. **Reset view** restores the orbit camera
+  and resets the player to spawn. Generating a layout also resets the player.
+- Expand **Lighting & diagnostics** to adjust wall color, light direction,
+  intensity, and background. Colors are linear RGB; output uses an sRGB view.
+  Frame interval and FPS are smoothed browser timings, not GPU timings.
+
+Edits live in memory and reset on refresh. Generating replaces manual edits;
+using the same seed recreates the generated layout, not those edits. Save/load,
+undo/redo, 3D picking, doors, and multiple floors are not implemented.
 
 The canvas follows the viewport and device pixel ratio, including Retina screens.
 Resolution is bounded by the GPU's maximum texture size. UI interactions are
@@ -58,19 +74,26 @@ consumed before camera input.
 | `src/main.rs` | Browser entry point and panic reporting |
 | `src/app.rs` | Canvas/window lifecycle, async startup, input, redraw scheduling |
 | `src/renderer.rs` | GPU resources, uniform uploads, scene/UI passes, submission |
-| `src/scene.rs` | Procedural geometry, orbit camera, settings, animation |
+| `src/world.rs` | Tile grid, seeded generation, editing rules, circle/wall collision |
+| `src/scene.rs` | Dungeon geometry, orbit/walk cameras, player movement, settings |
 | `src/scene.wgsl` | Vertex transforms and ambient/directional diffuse lighting |
-| `src/ui.rs` | Debug controls and browser frame statistics |
+| `src/ui.rs` | Overhead tile editor, generation controls, browser frame statistics |
 | `index.html` | Canvas, loading/error message, minimal browser shell |
 
 For each frame, the app forwards input to egui first. The renderer acquires the
-canvas texture, builds the debug UI, updates the scene and uniforms, draws the
-scene with depth testing, draws egui, submits the encoder, and presents.
+canvas texture, builds the editor UI, rebuilds changed dungeon geometry, updates
+movement and uniforms, draws the scene with depth testing, draws egui, submits
+the encoder, and presents.
 Recoverable surface problems recreate/reconfigure the surface; fatal GPU errors
 stop drawing and show a message with a reload instruction.
 
-The world is right-handed with Y up and WebGPU depth in 0..1. Cube faces have
-separate vertices for flat normals. CPU uniform layouts explicitly match WGSL.
+The world is right-handed with Y up and WebGPU depth in 0..1. Wall faces have
+separate vertices for flat normals; geometry uses 32-bit indices. The tile grid
+is shared by generation, editing, rendering, and collision. Geometry is rebuilt
+only after tile changes and uploaded into reusable GPU buffers. Collision checks
+a circular player footprint against
+nearby wall tiles, with small movement steps to prevent tunneling. CPU uniform
+layouts explicitly match WGSL.
 The shader's normal transform assumes rotation/translation; introduce an inverse
 transpose normal matrix if adding nonuniform scaling.
 
@@ -91,12 +114,19 @@ cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
 trunk build --release
 ```
 
-Native unit tests exercise camera bounds and WebGPU projection conventions.
+Native unit tests cover repeatable and connected generation across 100 seeds,
+map boundaries and spawn protection, collision and wall sliding, movement speed
+and heading, mesh winding, camera bounds, and WebGPU projection conventions.
 The WASM checks compile the actual application; native checks alone do not.
 
-On the target Mac, verify the lit scene, camera orbit/zoom/reset, live controls,
-UI input capture, resize, Retina scaling (including display changes), and a
-rebuild/refresh through the SSH tunnel. Open DevTools and check for GPU errors.
+On the target Mac, verify generation and seed repeatability, painting all three
+brushes (including fast drags), immediate geometry updates, and the fixed outer
+wall/spawn protection. Enter Walk and check movement, looking, corner collision,
+wall sliding, Esc, and resetting to spawn. Check that typing a seed does not move
+the player and that switching tabs clears held movement. Also verify orbit/zoom,
+lighting controls, UI input capture, resize, Retina scaling (including display
+changes), and a rebuild/refresh through the SSH tunnel. Open DevTools and check
+for GPU errors.
 Also verify a WebGPU-disabled browser shows a useful message instead of a blank
 page. The presence of Chrome alone does not guarantee an available GPU adapter;
 check hardware acceleration and `chrome://gpu` if startup fails.

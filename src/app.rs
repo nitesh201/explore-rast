@@ -8,6 +8,7 @@ use winit::{
     dpi::{PhysicalPosition, PhysicalSize},
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    keyboard::{KeyCode, PhysicalKey},
     platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys},
     window::{Window, WindowId},
 };
@@ -164,6 +165,27 @@ impl ApplicationHandler<UserEvent> for App {
         };
         let consumed = running.ui.input.on_window_event(window, &event).consumed;
         match event {
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    let index = match code {
+                        KeyCode::KeyW | KeyCode::ArrowUp => Some(0),
+                        KeyCode::KeyS | KeyCode::ArrowDown => Some(1),
+                        KeyCode::KeyA | KeyCode::ArrowLeft => Some(2),
+                        KeyCode::KeyD | KeyCode::ArrowRight => Some(3),
+                        _ => None,
+                    };
+                    if let Some(index) = index {
+                        running.scene.keys[index] = event.state == ElementState::Pressed
+                            && !consumed
+                            && !running.ui.context.egui_wants_keyboard_input();
+                    }
+                    if code == KeyCode::Escape && event.state == ElementState::Pressed {
+                        running.scene.playing = false;
+                        running.scene.keys = [false; 4];
+                        self.dragging = false;
+                    }
+                }
+            }
             WindowEvent::Resized(size) => running.renderer.resize(size),
             WindowEvent::RedrawRequested => {
                 fit_canvas(
@@ -209,7 +231,7 @@ impl ApplicationHandler<UserEvent> for App {
                     && let Some(previous) = self.cursor
                 {
                     let scale = window.scale_factor();
-                    running.scene.camera.orbit([
+                    running.scene.look([
                         ((position.x - previous.x) / scale) as f32,
                         ((position.y - previous.y) / scale) as f32,
                     ]);
@@ -223,11 +245,14 @@ impl ApplicationHandler<UserEvent> for App {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => (p.y / window.scale_factor() / 60.0) as f32,
                 };
-                running.scene.camera.zoom(amount);
+                if !running.scene.playing {
+                    running.scene.camera.zoom(amount);
+                }
             }
             WindowEvent::Focused(false) | WindowEvent::CursorLeft { .. } => {
                 self.dragging = false;
                 self.cursor = None;
+                running.scene.keys = [false; 4];
             }
             _ => {}
         }

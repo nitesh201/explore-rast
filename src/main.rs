@@ -1,4 +1,5 @@
 mod scene;
+mod world;
 
 #[cfg(target_arch = "wasm32")]
 mod app;

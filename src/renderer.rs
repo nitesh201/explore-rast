@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use glam::Mat4;
-use wgpu::util::DeviceExt;
 use winit::{dpi::PhysicalSize, window::Window};
 
 use crate::{
@@ -34,7 +33,8 @@ pub struct Renderer {
     pipeline: wgpu::RenderPipeline,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    cube_indices: u32,
+    wall_indices: u32,
+    mesh_revision: u64,
     total_indices: u32,
     uniforms: [wgpu::Buffer; 2],
     bind_groups: [wgpu::BindGroup; 2],
@@ -97,7 +97,7 @@ impl Renderer {
             }],
         });
         // Separate uniforms avoid overwriting one object's data before submission.
-        let uniforms = ["cube uniforms", "ground uniforms"].map(|label| {
+        let uniforms = ["wall uniforms", "ground uniforms"].map(|label| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
                 size: size_of::<Uniforms>() as u64,
@@ -162,16 +162,19 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
-        let (vertex_data, index_data, cube_indices) = scene::geometry();
-        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("scene vertices"),
-            contents: bytemuck::cast_slice(&vertex_data),
-            usage: wgpu::BufferUsages::VERTEX,
+        // Fixed map bounds let edits reuse GPU allocations, including an all-wall map.
+        let max_walls = crate::world::SIZE.pow(2);
+        let vertices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("dungeon vertices"),
+            size: ((max_walls * 24 + 4) * size_of::<Vertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
-        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("scene indices"),
-            contents: bytemuck::cast_slice(&index_data),
-            usage: wgpu::BufferUsages::INDEX,
+        let indices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("dungeon indices"),
+            size: ((max_walls * 36 + 6) * size_of::<u32>()) as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         Ok(Self {
             instance,
@@ -185,12 +188,27 @@ impl Renderer {
             pipeline,
             vertices,
             indices,
-            cube_indices,
-            total_indices: index_data.len() as u32,
+            wall_indices: 0,
+            mesh_revision: u64::MAX,
+            total_indices: 0,
             uniforms,
             bind_groups,
             size,
         })
+    }
+
+    fn rebuild_world(&mut self, scene: &Scene) {
+        if self.mesh_revision == scene.world.revision {
+            return;
+        }
+        let (vertices, indices, wall_indices) = scene::geometry(&scene.world);
+        self.queue
+            .write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices));
+        self.queue
+            .write_buffer(&self.indices, 0, bytemuck::cast_slice(&indices));
+        self.wall_indices = wall_indices;
+        self.total_indices = indices.len() as u32;
+        self.mesh_revision = scene.world.revision;
     }
 
     pub fn resize(&mut self, size: PhysicalSize<u32>) {
@@ -207,7 +225,7 @@ impl Renderer {
     fn update_uniforms(&self, scene: &Scene) {
         let settings = &scene.settings;
         for (index, (model, color)) in [
-            (Mat4::from_rotation_y(scene.angle), settings.object_color),
+            (Mat4::IDENTITY, settings.object_color),
             (Mat4::IDENTITY, [0.3, 0.36, 0.42]),
         ]
         .into_iter()
@@ -218,7 +236,6 @@ impl Renderer {
                 0,
                 bytemuck::bytes_of(&Uniforms {
                     view_projection: scene
-                        .camera
                         .view_projection(self.config.width as f32 / self.config.height as f32)
                         .to_cols_array_2d(),
                     model: model.to_cols_array_2d(),
@@ -278,7 +295,11 @@ impl Renderer {
             [self.config.width, self.config.height],
             &self.adapter_label,
         );
-        scene.update(dt.min(0.1)); // Avoid animation jumps when returning from a background tab.
+        self.rebuild_world(scene);
+        if ui.context.egui_wants_keyboard_input() {
+            scene.keys = [false; 4];
+        }
+        scene.update(dt.min(0.1)); // Limit movement jumps when returning from a background tab.
         self.update_uniforms(scene);
         let egui::FullOutput {
             platform_output,
@@ -346,11 +367,11 @@ impl Renderer {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_vertex_buffer(0, self.vertices.slice(..));
-            pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+            pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_bind_group(0, &self.bind_groups[0], &[]);
-            pass.draw_indexed(0..self.cube_indices, 0, 0..1);
+            pass.draw_indexed(0..self.wall_indices, 0, 0..1);
             pass.set_bind_group(0, &self.bind_groups[1], &[]);
-            pass.draw_indexed(self.cube_indices..self.total_indices, 0, 0..1);
+            pass.draw_indexed(self.wall_indices..self.total_indices, 0, 0..1);
         }
         {
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
