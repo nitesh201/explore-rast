@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>explore-rast</title>
+    <link rel="icon" href="data:,">
+    <link data-trunk rel="rust">
+    <style>
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #10151e; color: #eee; font: 16px system-ui; }
+      canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+      #status { position: fixed; inset: 0; display: grid; place-content: center; padding: 2rem; white-space: pre-wrap; pointer-events: none; }
+      #status:empty { display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="viewport" aria-label="3D rendering testbed" tabindex="0"></canvas>
+    <div id="status" role="status">Loading rendering testbed…</div>
+    <script>
+      // Also surface failures that happen before Rust starts (e.g. WASM loading).
+      const showFailure = message => {
+        document.getElementById('status').textContent = `${message}\nSee the browser console for details. Reload to retry.`;
+      };
+      window.addEventListener('error', event => showFailure(event.message || 'Application error.'));
+      window.addEventListener('unhandledrejection', event => showFailure(String(event.reason)));
+    </script>
+  </body>
+</html>
