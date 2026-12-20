@@ -303,7 +303,7 @@ impl Renderer {
         self.update_uniforms(scene);
         let egui::FullOutput {
             platform_output,
-            textures_delta,
+            mut textures_delta,
             shapes,
             pixels_per_point,
             ..
@@ -314,10 +314,11 @@ impl Renderer {
             size_in_pixels: [self.config.width, self.config.height],
             pixels_per_point,
         };
-        for (id, deltas) in &textures_delta.set {
+        // egui asserts that applied texture commands are consumed before drop.
+        for (id, deltas) in textures_delta.set.drain() {
             for delta in deltas {
                 ui.painter
-                    .update_texture(&self.device, &self.queue, *id, delta);
+                    .update_texture(&self.device, &self.queue, id, &delta);
             }
         }
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
@@ -394,8 +395,8 @@ impl Renderer {
         self.queue
             .submit(callbacks.into_iter().chain([encoder.finish()]));
         self.queue.present(frame);
-        for id in &textures_delta.free {
-            ui.painter.free_texture(id);
+        for id in textures_delta.free.drain() {
+            ui.painter.free_texture(&id);
         }
         Ok(())
     }
