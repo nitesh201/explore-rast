@@ -15,7 +15,7 @@ use winit::{
 
 use crate::{
     config::{self, Mode, StartOptions},
-    input::{Input, UiCapture},
+    input::{self, Input, UiCapture},
     render::Renderer,
     scene::Scene,
     settings::Settings,
@@ -109,9 +109,12 @@ impl ApplicationHandler<UserEvent> for App {
             return;
         }
         let result = (|| {
-            let canvas = web_sys::window()
+            let document = web_sys::window()
                 .and_then(|w| w.document())
-                .and_then(|d| d.get_element_by_id("viewport"))
+                .ok_or("Missing document")?;
+            input::install_mouse_look_listener(&document);
+            let canvas = document
+                .get_element_by_id("viewport")
                 .ok_or("Missing viewport canvas")?
                 .dyn_into::<web_sys::HtmlCanvasElement>()
                 .map_err(|_| "Viewport is not a canvas")?;
@@ -198,6 +201,7 @@ impl ApplicationHandler<UserEvent> for App {
                 {
                     running.renderer.resize(window.inner_size());
                 }
+                self.input.frame(window, &mut running.scene);
                 let now = Instant::now();
                 let dt = (now - running.last_frame).as_secs_f32();
                 running.last_frame = now;
@@ -234,7 +238,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
             _ => self.input.handle(
                 &event,
-                window.scale_factor(),
+                window,
                 &mut running.scene,
                 UiCapture {
                     pointer: consumed || running.ui.context.egui_wants_pointer_input(),

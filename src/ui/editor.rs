@@ -1,5 +1,8 @@
 //! Edit/Walk mode switch, seed controls, and the overhead tile map painter.
+use winit::window::Window;
+
 use crate::{
+    input,
     scene::{Scene, camera::Camera},
     world::SIZE,
 };
@@ -26,7 +29,7 @@ impl Editor {
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, scene: &mut Scene) {
+    pub fn show(&mut self, ui: &mut egui::Ui, window: &Window, scene: &mut Scene) {
         ui.horizontal(|ui| {
             if ui.selectable_label(!scene.playing, "Edit").clicked() {
                 scene.playing = false;
@@ -35,6 +38,9 @@ impl Editor {
             if ui.selectable_label(scene.playing, "Walk").clicked() {
                 scene.respawn();
                 scene.playing = true;
+                // This click is the user gesture browsers require for capture, so the
+                // view tracks the mouse immediately.
+                input::capture_pointer(window);
             }
             if ui.button("Reset view").clicked() {
                 scene.camera = Camera::default();
@@ -42,8 +48,9 @@ impl Editor {
             }
         });
         if scene.playing {
-            ui.label("WASD / arrows to move · left-drag to look");
-            ui.label("Esc returns to editing · map shows your position");
+            ui.label("Move the mouse to look · WASD / arrows to move");
+            ui.label("Esc frees the cursor (view still follows it over the scene)");
+            ui.label("Click the scene to recapture · Esc again returns to editing");
         } else {
             ui.label("Left-drag the scene to orbit · scroll to zoom");
             ui.label("Paint the map below, then choose Walk");

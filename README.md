@@ -51,11 +51,13 @@ they are in the URL (see [Configure a run](#configure-a-run)).
   The outer wall and spawn tile cannot be erased. Spawn can only be placed on
   floor. Manual edits may disconnect rooms; generation produces connected floor.
 - Outside the panel, left-drag to orbit the scene and scroll to zoom.
-- Choose **Walk** to start at spawn. Use **WASD** or **arrow keys** to move,
-  and **left-drag outside the panel** to look around. Yellow on the map shows
-  your position and facing direction. Movement stays on the floor and slides
-  along walls; there is no jumping or gravity. Walk mode disables tile editing.
-- **Esc** or **Edit** returns to editing. **Reset view** restores the orbit camera
+- Choose **Walk** to start at spawn. The mouse is captured and moving it looks
+  around; use **WASD** or **arrow keys** to move. Yellow on the map shows your
+  position and facing direction. Movement stays on the floor and slides along
+  walls; there is no jumping or gravity. Walk mode disables tile editing.
+- In Walk mode, the first **Esc** frees the cursor (the view still follows it
+  over the scene; click the scene to capture it again), and a second **Esc**, or
+  **Edit**, returns to editing. **Reset view** restores the orbit camera
   and resets the player to spawn. Generating a layout also resets the player.
 - **Lighting** adjusts light direction, intensity, and ambient. **Colors** sets
   wall, floor, and background colors (linear RGB; output uses an sRGB view).
@@ -94,7 +96,7 @@ edits are never encoded, since links regenerate from the seed.
 | --- | --- |
 | `src/main.rs` | Browser entry point and panic reporting |
 | `src/app.rs` | Canvas/window lifecycle, async startup, event routing, frame order |
-| `src/input.rs` | Keys, Esc, orbit/look drags, and zoom applied to the scene |
+| `src/input.rs` | Keys, Esc, orbit drags and zoom, Walk-mode mouse look and pointer capture |
 | `src/settings.rs` | Every runtime tunable, grouped (`Lighting`, `Look`), with defaults |
 | `src/config.rs` | URL query parameters ↔ settings and start options |
 | `src/world/` | Tile grid, seeded generation, editing rules, circle/wall collision |

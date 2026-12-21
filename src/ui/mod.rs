@@ -63,7 +63,7 @@ impl DebugUi {
                 .resizable(false)
                 .vscroll(true)
                 .show(root.ctx(), |ui| {
-                    self.editor.show(ui, scene);
+                    self.editor.show(ui, window, scene);
                     ui.horizontal(|ui| {
                         if ui.button("Link to this setup").clicked() {
                             link_to_setup(scene, settings);
