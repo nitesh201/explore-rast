@@ -87,14 +87,16 @@ they are in the URL (see [Configure a run](#configure-a-run)).
   edge pixel draws a disc as wide as its line, so lines are at most 15 pixels
   wide. Lines are found per pixel, not traced as strokes: dashes follow the
   edge's local direction and stay aligned only along straight edges, and
-  patterns stay put on screen as the camera moves. **Debug views** swaps the final image
-  for the detected edges (red depth, cyan normals, white both, gray for weak
-  edges that were dropped), the blurred depth, or the blurred normals, which
-  helps when tuning thresholds.
+  patterns stay put on screen as the camera moves. **Debug views** swaps the
+  final image for the detected edges (red depth, cyan normals, white both, gray
+  for weak edges that were dropped), the blurred depth, or the blurred normals,
+  which helps when tuning thresholds.
   **Diagnostics** shows smoothed browser frame timings (not GPU timings), the
   canvas size, and the adapter.
 - **Link to this setup** writes the seed, mode, and configurable settings into
   the address bar, so reloading or sharing the URL starts the same setup.
+  **Reset settings** returns every settings panel (lighting through debug views)
+  to its defaults; the layout, edits, and camera are kept.
 
 Edits live in memory and reset on refresh. Generating replaces manual edits;
 using the same seed recreates the generated layout, not those edits. Save/load,

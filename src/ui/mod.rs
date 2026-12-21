@@ -71,6 +71,12 @@ impl DebugUi {
                         }
                         ui.small("puts it in the address bar");
                     });
+                    ui.horizontal(|ui| {
+                        if ui.button("Reset settings").clicked() {
+                            *settings = Settings::default();
+                        }
+                        ui.small("every panel below; keeps the layout and edits");
+                    });
                     ui.collapsing("Lighting", |ui| {
                         panels::lighting(ui, &mut settings.lighting)
                     });
