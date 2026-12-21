@@ -55,6 +55,7 @@ struct Running {
     scene: Scene,
     settings: Settings,
     last_frame: Instant,
+    frames: u32,
 }
 
 struct App {
@@ -159,6 +160,7 @@ impl ApplicationHandler<UserEvent> for App {
                     scene,
                     settings,
                     last_frame: Instant::now(),
+                    frames: 0,
                 });
                 if !FAILED.get() {
                     status("");
@@ -224,6 +226,8 @@ impl ApplicationHandler<UserEvent> for App {
                 {
                     fail(&error);
                 }
+                running.frames = running.frames.saturating_add(1);
+                publish_frame_count(running.frames);
                 if !FAILED.get() {
                     window.request_redraw();
                 }
@@ -238,6 +242,18 @@ impl ApplicationHandler<UserEvent> for App {
                 },
             ),
         }
+    }
+}
+
+/// Exposes the first frames on `<html data-frames>` so automated checks
+/// (scripts/smoke.mjs) know rendering has started and settled.
+fn publish_frame_count(frames: u32) {
+    if frames <= 120
+        && let Some(root) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.document_element())
+    {
+        let _ = root.set_attribute("data-frames", &frames.to_string());
     }
 }
 

@@ -19,7 +19,8 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
 
 Trunk builds the WASM and generates the JavaScript glue in `dist/`. The first
 build needs network access for dependencies and matching wasm-bindgen tools.
-No Node.js installation or JavaScript package manager is needed.
+No Node.js installation or JavaScript package manager is needed to build; the
+optional browser smoke test uses Node.js (see Checks).
 If your shell exports `NO_COLOR=1`, use `NO_COLOR=true trunk build` (and likewise
 for release builds); this Trunk version expects a boolean value for that setting.
 
@@ -36,7 +37,8 @@ Opening an HTTP URL with the remote host's IP instead will generally disable
 WebGPU. HTTPS is another deployment option, but is not needed for this workflow.
 
 After editing Rust or WGSL, run `trunk build` again and refresh Chrome. Use
-`trunk build --release` for an optimized bundle. Settings reset on refresh.
+`trunk build --release` for an optimized bundle. Settings reset on refresh unless
+they are in the URL (see [Configure a run](#configure-a-run)).
 `cargo run` only prints browser startup guidance; there is no native viewer yet.
 
 ## Dungeon workshop
@@ -55,9 +57,12 @@ After editing Rust or WGSL, run `trunk build` again and refresh Chrome. Use
   along walls; there is no jumping or gravity. Walk mode disables tile editing.
 - **Esc** or **Edit** returns to editing. **Reset view** restores the orbit camera
   and resets the player to spawn. Generating a layout also resets the player.
-- Expand **Lighting & diagnostics** to adjust wall color, light direction,
-  intensity, and background. Colors are linear RGB; output uses an sRGB view.
-  Frame interval and FPS are smoothed browser timings, not GPU timings.
+- **Lighting** adjusts light direction, intensity, and ambient. **Colors** sets
+  wall, floor, and background colors (linear RGB; output uses an sRGB view).
+  **Diagnostics** shows smoothed browser frame timings (not GPU timings), the
+  canvas size, and the adapter.
+- **Link to this setup** writes the seed, mode, and configurable settings into
+  the address bar, so reloading or sharing the URL starts the same setup.
 
 Edits live in memory and reset on refresh. Generating replaces manual edits;
 using the same seed recreates the generated layout, not those edits. Save/load,
@@ -67,41 +72,80 @@ The canvas follows the viewport and device pixel ratio, including Retina screens
 Resolution is bounded by the GPU's maximum texture size. UI interactions are
 consumed before camera input.
 
+## Configure a run
+
+Query parameters set the starting state, e.g.
+`http://localhost:8080/?seed=7&mode=walk&ambient=0.3`.
+
+| Parameter | Effect |
+| --- | --- |
+| `seed=N` | Generate the dungeon from seed N (default 1) |
+| `mode=edit\|walk` | Start editing (default) or walking from spawn |
+| `light=x,y,z` | Direction toward the light |
+| `intensity=F`, `ambient=F` | Light intensity and ambient level |
+
+Unknown parameters and bad values are reported as console warnings and ignored.
+Parameters are a chosen subset of `Settings`, defined in `src/config.rs`; tile
+edits are never encoded, since links regenerate from the seed.
+
 ## Code map
 
 | Module | Responsibility / first place to edit |
 | --- | --- |
 | `src/main.rs` | Browser entry point and panic reporting |
-| `src/app.rs` | Canvas/window lifecycle, async startup, input, redraw scheduling |
-| `src/renderer.rs` | GPU resources, uniform uploads, scene/UI passes, submission |
-| `src/world.rs` | Tile grid, seeded generation, editing rules, circle/wall collision |
-| `src/scene.rs` | Dungeon geometry, orbit/walk cameras, player movement, settings |
-| `src/scene.wgsl` | Vertex transforms and ambient/directional diffuse lighting |
-| `src/ui.rs` | Overhead tile editor, generation controls, browser frame statistics |
+| `src/app.rs` | Canvas/window lifecycle, async startup, event routing, frame order |
+| `src/input.rs` | Keys, Esc, orbit/look drags, and zoom applied to the scene |
+| `src/settings.rs` | Every runtime tunable, grouped (`Lighting`, `Look`), with defaults |
+| `src/config.rs` | URL query parameters ↔ settings and start options |
+| `src/world/` | Tile grid, seeded generation, editing rules, circle/wall collision |
+| `src/scene/mod.rs` | Scene state: world, edit/walk mode, player movement |
+| `src/scene/camera.rs` | Orbit camera, projection, clip planes |
+| `src/scene/mesh.rs` | CPU meshes (`Vertex`, `Geometry` with named index ranges) |
+| `src/render/renderer.rs` | Device, canvas surface, resize, frame encoding and submission |
+| `src/render/scene_pass.rs` | Scene pipeline, mesh buffers, per-draw uniforms, draws |
+| `src/render/uniforms.rs` | CPU mirrors of WGSL uniform structs (tested against the WGSL) |
+| `src/shaders/` | WGSL; `scene.wgsl` transforms and lights the world |
+| `src/ui/` | Debug window: `editor.rs` (modes, seed, map), `panels.rs` (one per settings group) |
+| `scripts/smoke.sh` | Headless-Chrome browser check (see Checks) |
 | `index.html` | Canvas, loading/error message, minimal browser shell |
 
-For each frame, the app forwards input to egui first. The renderer acquires the
-canvas texture, builds the editor UI, rebuilds changed dungeon geometry, updates
-movement and uniforms, draws the scene with depth testing, draws egui, submits
-the encoder, and presents.
+Each frame, the app forwards input to egui first, then runs the UI (which may
+edit the scene and settings), advances the player, and hands the scene, the
+settings, and the tessellated UI to the renderer. The renderer rebuilds changed
+geometry, writes uniforms, draws the scene with depth testing, draws egui,
+submits, and presents. It never mutates the scene.
 Recoverable surface problems recreate/reconfigure the surface; fatal GPU errors
-stop drawing and show a message with a reload instruction.
+stop drawing and show the first error with a reload instruction.
 
 The world is right-handed with Y up and WebGPU depth in 0..1. Wall faces have
 separate vertices for flat normals; geometry uses 32-bit indices. The tile grid
 is shared by generation, editing, rendering, and collision. Geometry is rebuilt
 only after tile changes and uploaded into reusable GPU buffers. Collision checks
-a circular player footprint against
-nearby wall tiles, with small movement steps to prevent tunneling. CPU uniform
-layouts explicitly match WGSL.
+a circular player footprint against nearby wall tiles, with small movement steps
+to prevent tunneling.
 The shader's normal transform assumes rotation/translation; introduce an inverse
 transpose normal matrix if adding nonuniform scaling.
 
-To experiment, change the shader or geometry directly. To add a compute pass,
-create its resources/pipeline in the renderer and record it at the marked point
-before the scene pass. The renderer deliberately keeps its encoder and GPU
-objects accessible within the module. There is no render graph or engine trait
-layer to work around.
+## Experimenting
+
+There is no render graph or engine trait layer to work around: change shaders,
+geometry, and passes directly. Common changes:
+
+- **Add a tunable.** Add the field and its default to its group in
+  `src/settings.rs` and a widget in that group's function in `src/ui/panels.rs`.
+  If a shader reads it, add a field to the uniform struct in
+  `src/render/uniforms.rs` and to the WGSL struct of the same name; the
+  `uniform_layouts_match_wgsl` test fails until sizes and offsets agree. To make
+  it reproducible from links, add it to `apply_query` and `to_query` in
+  `src/config.rs`.
+- **Add a shader pass.** Put the WGSL in `src/shaders/` (tests validate every
+  file there). Create its pipeline and resources in a new `src/render/` module,
+  following `scene_pass.rs`, and encode it in `Renderer::draw` in
+  `src/render/renderer.rs`. Compute work goes at the marked point before the
+  scene pass.
+- **Try a configuration.** Use URL parameters, or set things in the UI and
+  press **Link to this setup**. `scripts/smoke.sh name='query' …` screenshots
+  any set of configurations.
 
 ## Checks
 
@@ -112,12 +156,24 @@ cargo check --locked --target wasm32-unknown-unknown
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
 trunk build --release
+scripts/smoke.sh
 ```
 
 Native unit tests cover repeatable and connected generation across 100 seeds,
 map boundaries and spawn protection, collision and wall sliding, movement speed
-and heading, mesh winding, camera bounds, and WebGPU projection conventions.
+and heading, mesh winding, camera bounds, WebGPU projection conventions, URL
+parameter parsing, and WGSL: every shader must parse and validate, and every
+uniform struct must match its WGSL counterpart's size and field offsets.
 The WASM checks compile the actual application; native checks alone do not.
+
+`scripts/smoke.sh` builds, serves `dist/` on a free local port, and loads the
+app in headless Chrome with WebGPU for each case (default: one per mode). It
+waits for rendered frames, fails on startup messages or console errors, and saves
+screenshots to `target/smoke/`. This catches WGSL that naga accepts but Chrome's
+compiler rejects. Pass `name='query'` arguments for other configurations,
+`--no-build` to reuse `dist/`, and set `CHROME` if Chrome is not in
+`/Applications`. It runs where Chrome and the GPU are (the Mac), and needs
+Python 3, curl, and Node.js 22+ (no npm packages).
 
 On the target Mac, verify generation and seed repeatability, painting all three
 brushes (including fast drags), immediate geometry updates, and the fixed outer
@@ -135,6 +191,7 @@ check hardware acceleration and `chrome://gpu` if startup fails.
 
 The initial target is WebGPU in Chrome on macOS / Apple M2 Max. No optional GPU
 features are requested. Native hosting, WebGL fallback, external assets, shadows,
-compute demonstrations, shader live reload, saved settings, docking, and GPU
-profiling are deferred. The code stays in one crate with concrete types; extract
+compute demonstrations, shader live reload, docking, and GPU profiling are
+deferred. Settings persist only through URL parameters; saved settings and
+presets are not implemented. The code stays in one crate with concrete types; extract
 reusable engine interfaces when experiments establish what they need to be.
