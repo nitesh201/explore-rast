@@ -140,7 +140,10 @@ impl ApplicationHandler<UserEvent> for App {
                     .window
                     .as_ref()
                     .expect("window created before GPU initialization");
-                let ui = DebugUi::new(window, &renderer.device, renderer.view_format);
+                let ui = DebugUi::new(
+                    window,
+                    renderer.device.limits().max_texture_dimension_2d as usize,
+                );
                 self.running = Some(Running {
                     renderer,
                     ui,
@@ -186,11 +189,24 @@ impl ApplicationHandler<UserEvent> for App {
                 let now = Instant::now();
                 let dt = (now - running.last_frame).as_secs_f32();
                 running.last_frame = now;
-                if let Err(error) =
-                    running
-                        .renderer
-                        .frame(window, &mut running.scene, &mut running.ui, dt)
-                {
+                // Frame order: UI (may edit the scene) → simulation → GPU.
+                let output = running.ui.prepare(
+                    window,
+                    &mut running.scene,
+                    dt,
+                    [
+                        running.renderer.config.width,
+                        running.renderer.config.height,
+                    ],
+                    &running.renderer.adapter_label,
+                );
+                if running.ui.context.egui_wants_keyboard_input() {
+                    running.scene.keys = [false; 4];
+                }
+                // Limit movement jumps when returning from a background tab.
+                running.scene.update(dt.min(0.1));
+                let ui_frame = running.ui.finish(window, output);
+                if let Err(error) = running.renderer.render(window, &running.scene, ui_frame) {
                     fail(&error);
                 }
                 if !FAILED.get() {

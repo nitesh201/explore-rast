@@ -7,16 +7,22 @@ use winit::window::Window;
 use crate::scene::Scene;
 use editor::Editor;
 
+/// One frame of UI, ready for the renderer to upload and draw.
+pub struct UiFrame {
+    pub paint_jobs: Vec<egui::ClippedPrimitive>,
+    pub textures_delta: egui::TexturesDelta,
+    pub pixels_per_point: f32,
+}
+
 pub struct DebugUi {
     pub context: egui::Context,
     pub input: egui_winit::State,
-    pub painter: egui_wgpu::Renderer,
     frame_seconds: f32,
     editor: Editor,
 }
 
 impl DebugUi {
-    pub fn new(window: &Window, device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+    pub fn new(window: &Window, max_texture_side: usize) -> Self {
         let context = egui::Context::default();
         let input = egui_winit::State::new(
             context.clone(),
@@ -24,13 +30,11 @@ impl DebugUi {
             window,
             Some(window.scale_factor() as f32),
             None,
-            Some(device.limits().max_texture_dimension_2d as usize),
+            Some(max_texture_side),
         );
-        let painter = egui_wgpu::Renderer::new(device, format, Default::default());
         Self {
             context,
             input,
-            painter,
             frame_seconds: 1.0 / 60.0,
             editor: Editor::default(),
         }
@@ -61,5 +65,18 @@ impl DebugUi {
                     });
                 });
         })
+    }
+
+    /// Applies cursor and other platform requests, then tessellates for drawing.
+    pub fn finish(&mut self, window: &Window, output: egui::FullOutput) -> UiFrame {
+        self.input
+            .handle_platform_output(window, output.platform_output);
+        UiFrame {
+            paint_jobs: self
+                .context
+                .tessellate(output.shapes, output.pixels_per_point),
+            textures_delta: output.textures_delta,
+            pixels_per_point: output.pixels_per_point,
+        }
     }
 }

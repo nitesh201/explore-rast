@@ -4,7 +4,7 @@ use std::sync::Arc;
 use winit::{dpi::PhysicalSize, window::Window};
 
 use super::scene_pass::{self, ScenePass};
-use crate::{app, scene::Scene, ui::DebugUi};
+use crate::{app, scene::Scene, ui::UiFrame};
 
 pub struct Renderer {
     instance: wgpu::Instance,
@@ -12,10 +12,11 @@ pub struct Renderer {
     pub device: wgpu::Device,
     queue: wgpu::Queue,
     pub config: wgpu::SurfaceConfiguration,
-    pub view_format: wgpu::TextureFormat,
+    view_format: wgpu::TextureFormat,
     pub adapter_label: String,
     depth: wgpu::TextureView,
     scene_pass: ScenePass,
+    ui_painter: egui_wgpu::Renderer,
     size: PhysicalSize<u32>,
 }
 
@@ -62,6 +63,7 @@ impl Renderer {
         surface.configure(&device, &config);
         let depth = scene_pass::depth_view(&device, config.width, config.height);
         let scene_pass = ScenePass::new(&device, view_format);
+        let ui_painter = egui_wgpu::Renderer::new(&device, view_format, Default::default());
         Ok(Self {
             instance,
             surface,
@@ -72,6 +74,7 @@ impl Renderer {
             adapter_label,
             depth,
             scene_pass,
+            ui_painter,
             size,
         })
     }
@@ -87,12 +90,39 @@ impl Renderer {
         self.depth = scene_pass::depth_view(&self.device, size.width, size.height);
     }
 
-    pub fn frame(
+    /// Draws `scene` with `ui` on top and presents. Skips drawing (not the UI's texture
+    /// updates) while the canvas is zero-sized or its surface is being recovered.
+    pub fn render(
         &mut self,
         window: &Arc<Window>,
-        scene: &mut Scene,
-        ui: &mut DebugUi,
-        dt: f32,
+        scene: &Scene,
+        ui: UiFrame,
+    ) -> Result<(), String> {
+        let UiFrame {
+            paint_jobs,
+            mut textures_delta,
+            pixels_per_point,
+        } = ui;
+        // Font and image uploads must not be lost on skipped frames.
+        for (id, deltas) in textures_delta.set.drain() {
+            for delta in deltas {
+                self.ui_painter
+                    .update_texture(&self.device, &self.queue, id, &delta);
+            }
+        }
+        let result = self.draw(window, scene, &paint_jobs, pixels_per_point);
+        for id in textures_delta.free.drain() {
+            self.ui_painter.free_texture(&id);
+        }
+        result
+    }
+
+    fn draw(
+        &mut self,
+        window: &Arc<Window>,
+        scene: &Scene,
+        paint_jobs: &[egui::ClippedPrimitive],
+        pixels_per_point: f32,
     ) -> Result<(), String> {
         if self.size.width == 0 || self.size.height == 0 {
             return Ok(());
@@ -124,40 +154,13 @@ impl Renderer {
                 return Err("Canvas texture validation failed".into());
             }
         };
-        let output = ui.prepare(
-            window,
-            scene,
-            dt,
-            [self.config.width, self.config.height],
-            &self.adapter_label,
-        );
         self.scene_pass.rebuild_world(&self.queue, scene);
-        if ui.context.egui_wants_keyboard_input() {
-            scene.keys = [false; 4];
-        }
-        scene.update(dt.min(0.1)); // Limit movement jumps when returning from a background tab.
         let aspect = self.config.width as f32 / self.config.height as f32;
         self.scene_pass.update_uniforms(&self.queue, scene, aspect);
-        let egui::FullOutput {
-            platform_output,
-            mut textures_delta,
-            shapes,
-            pixels_per_point,
-            ..
-        } = output;
-        ui.input.handle_platform_output(window, platform_output);
-        let paint_jobs = ui.context.tessellate(shapes, pixels_per_point);
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [self.config.width, self.config.height],
             pixels_per_point,
         };
-        // egui asserts that applied texture commands are consumed before drop.
-        for (id, deltas) in textures_delta.set.drain() {
-            for delta in deltas {
-                ui.painter
-                    .update_texture(&self.device, &self.queue, id, &delta);
-            }
-        }
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
             format: Some(self.view_format),
             ..Default::default()
@@ -167,11 +170,11 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("frame"),
             });
-        let callbacks = ui.painter.update_buffers(
+        let callbacks = self.ui_painter.update_buffers(
             &self.device,
             &self.queue,
             &mut encoder,
-            &paint_jobs,
+            paint_jobs,
             &screen,
         );
         // Future compute work can be encoded here, before the scene render pass.
@@ -192,15 +195,12 @@ impl Renderer {
                 ..Default::default()
             });
             // egui requires a static pass; drop it before touching the encoder again.
-            ui.painter
-                .render(&mut pass.forget_lifetime(), &paint_jobs, &screen);
+            self.ui_painter
+                .render(&mut pass.forget_lifetime(), paint_jobs, &screen);
         }
         self.queue
             .submit(callbacks.into_iter().chain([encoder.finish()]));
         self.queue.present(frame);
-        for id in textures_delta.free.drain() {
-            ui.painter.free_texture(&id);
-        }
         Ok(())
     }
 }
