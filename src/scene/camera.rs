@@ -6,6 +6,13 @@ use glam::{Mat4, Vec3};
 pub const NEAR: f32 = 0.1;
 pub const FAR: f32 = 200.0;
 
+/// Inverse of the projection's depth mapping: view distance for a 0..1 depth value.
+/// `linearize` in post.wgsl must match; this copy pins the formula down in tests.
+#[cfg(test)]
+fn linear_depth(depth: f32) -> f32 {
+    NEAR * FAR / (FAR - depth * (FAR - NEAR))
+}
+
 pub fn projection(aspect: f32) -> Mat4 {
     // Right-handed world, Y up; WebGPU depth is 0..1 (not OpenGL's -1..1).
     Mat4::perspective_rh(45_f32.to_radians(), aspect, NEAR, FAR)
@@ -76,5 +83,9 @@ mod tests {
         assert!((far.z - 1.0).abs() < 1e-5);
         let point = projection.project_point3(Vec3::new(1.0, 1.0, -2.0));
         assert!((point.y / point.x - 2.0).abs() < 1e-5);
+        for distance in [NEAR, 0.5, 3.0, 40.0, FAR] {
+            let depth = projection.project_point3(Vec3::new(0.0, 0.0, -distance)).z;
+            assert!((linear_depth(depth) - distance).abs() < distance * 1e-3);
+        }
     }
 }

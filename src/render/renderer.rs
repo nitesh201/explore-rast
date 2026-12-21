@@ -3,7 +3,10 @@ use std::sync::Arc;
 
 use winit::{dpi::PhysicalSize, window::Window};
 
-use super::scene_pass::{self, ScenePass};
+use super::{
+    post::{PostProcess, Target},
+    scene_pass::ScenePass,
+};
 use crate::{app, scene::Scene, settings::Settings, ui::UiFrame};
 
 pub struct Renderer {
@@ -14,8 +17,8 @@ pub struct Renderer {
     pub config: wgpu::SurfaceConfiguration,
     view_format: wgpu::TextureFormat,
     pub adapter_label: String,
-    depth: wgpu::TextureView,
     scene_pass: ScenePass,
+    post: PostProcess,
     ui_painter: egui_wgpu::Renderer,
     size: PhysicalSize<u32>,
 }
@@ -61,8 +64,8 @@ impl Renderer {
         let view_format = config.format.add_srgb_suffix();
         config.view_formats = vec![view_format];
         surface.configure(&device, &config);
-        let depth = scene_pass::depth_view(&device, config.width, config.height);
-        let scene_pass = ScenePass::new(&device, view_format);
+        let scene_pass = ScenePass::new(&device);
+        let post = PostProcess::new(&device, view_format, config.width, config.height);
         let ui_painter = egui_wgpu::Renderer::new(&device, view_format, Default::default());
         Ok(Self {
             instance,
@@ -72,8 +75,8 @@ impl Renderer {
             config,
             view_format,
             adapter_label,
-            depth,
             scene_pass,
+            post,
             ui_painter,
             size,
         })
@@ -87,7 +90,7 @@ impl Renderer {
         self.config.width = size.width;
         self.config.height = size.height;
         self.surface.configure(&self.device, &self.config);
-        self.depth = scene_pass::depth_view(&self.device, size.width, size.height);
+        self.post.resize(&self.device, size.width, size.height);
     }
 
     /// Draws `scene` with `ui` on top and presents. Skips drawing (not the UI's texture
@@ -161,6 +164,7 @@ impl Renderer {
         let aspect = self.config.width as f32 / self.config.height as f32;
         self.scene_pass
             .update_uniforms(&self.queue, scene, settings, aspect);
+        self.post.update(&self.queue, settings);
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [self.config.width, self.config.height],
             pixels_per_point,
@@ -182,8 +186,15 @@ impl Renderer {
             &screen,
         );
         // Future compute work can be encoded here, before the scene render pass.
-        self.scene_pass
-            .encode(&mut encoder, &view, &self.depth, settings.clear_color());
+        self.scene_pass.encode(
+            &mut encoder,
+            self.post.view(Target::SceneColor),
+            self.post.view(Target::SceneNormals),
+            self.post.view(Target::SceneDepth),
+            settings.clear_color(),
+        );
+        // Edge detection and composite write the final image into the canvas.
+        self.post.encode(&mut encoder, &view);
         {
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("debug UI pass"),

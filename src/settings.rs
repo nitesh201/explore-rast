@@ -11,6 +11,8 @@ pub struct Settings {
     pub lighting: Lighting,
     pub look: Look,
     pub stylization: Stylization,
+    pub line_art: LineArt,
+    pub debug: Debug,
 }
 
 impl Settings {
@@ -74,6 +76,75 @@ impl Default for Stylization {
         Self {
             cel: true,
             bands: 3,
+        }
+    }
+}
+
+/// Line art from Canny edge detection, run separately on depth and on normals.
+pub struct LineArt {
+    /// Silhouettes and gaps. Thresholds are the depth change per pixel divided by
+    /// distance, so they suit near and far geometry alike.
+    pub depth: EdgeSettings,
+    /// Creases, where depth is continuous. Thresholds are the change of the unit
+    /// normal per pixel.
+    pub normals: EdgeSettings,
+}
+
+impl Default for LineArt {
+    fn default() -> Self {
+        Self {
+            // A 2-unit step seen from the default orbit distance (~55) peaks near 0.014.
+            depth: EdgeSettings {
+                enabled: true,
+                low: 0.005,
+                high: 0.01,
+            },
+            // A 90° crease peaks near 0.5 after blurring; curved props stay far below.
+            normals: EdgeSettings {
+                enabled: true,
+                low: 0.1,
+                high: 0.25,
+            },
+        }
+    }
+}
+
+/// One Canny detector: on/off and its hysteresis thresholds (weak ≥ low, strong ≥ high).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EdgeSettings {
+    pub enabled: bool,
+    pub low: f32,
+    pub high: f32,
+}
+
+#[derive(Default)]
+pub struct Debug {
+    pub view: View,
+}
+
+/// What the final image shows; the views other than `Shaded` help tune line art.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum View {
+    #[default]
+    Shaded,
+    /// Kept lines (depth red, normals cyan, both white); dropped weak edges gray.
+    Edges,
+    /// Blurred linear depth, log-scaled.
+    Depth,
+    /// Blurred world-space normals as RGB.
+    Normals,
+}
+
+impl View {
+    pub const ALL: [View; 4] = [View::Shaded, View::Edges, View::Depth, View::Normals];
+
+    /// URL and UI name.
+    pub fn name(self) -> &'static str {
+        match self {
+            View::Shaded => "shaded",
+            View::Edges => "edges",
+            View::Depth => "depth",
+            View::Normals => "normals",
         }
     }
 }

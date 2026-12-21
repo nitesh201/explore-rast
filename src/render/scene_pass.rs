@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use glam::Mat4;
 
-use super::uniforms::SceneUniforms;
+use super::{post::Target, uniforms::SceneUniforms};
 use crate::{
     scene::{
         Scene,
@@ -11,8 +11,6 @@ use crate::{
     },
     settings::Settings,
 };
-
-pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 
 pub struct ScenePass {
     pipeline: wgpu::RenderPipeline,
@@ -26,7 +24,7 @@ pub struct ScenePass {
 }
 
 impl ScenePass {
-    pub fn new(device: &wgpu::Device, color_format: wgpu::TextureFormat) -> Self {
+    pub fn new(device: &wgpu::Device) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scene uniforms"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -85,18 +83,20 @@ impl ScenePass {
                 module: &shader,
                 entry_point: Some("fs_main"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: color_format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &[Target::SceneColor, Target::SceneNormals].map(|target| {
+                    Some(wgpu::ColorTargetState {
+                        format: target.format(),
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })
+                }),
             }),
             primitive: wgpu::PrimitiveState {
                 cull_mode: Some(wgpu::Face::Back),
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
+                format: Target::SceneDepth.format(),
                 depth_write_enabled: Some(true),
                 depth_compare: Some(wgpu::CompareFunction::Less),
                 stencil: Default::default(),
@@ -192,35 +192,40 @@ impl ScenePass {
         }
     }
 
-    /// Clears `color` and `depth`, then draws the world.
+    /// Clears the scene targets, then draws the world into them.
     pub fn encode(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         color: &wgpu::TextureView,
+        normals: &wgpu::TextureView,
         depth: &wgpu::TextureView,
-        background: [f32; 3],
+        clear_color: [f32; 3],
     ) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("scene pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: color,
+        let attachment = |view, clear| {
+            Some(wgpu::RenderPassColorAttachment {
+                view,
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: background[0] as f64,
-                        g: background[1] as f64,
-                        b: background[2] as f64,
-                        a: 1.0,
-                    }),
+                    load: wgpu::LoadOp::Clear(clear),
                     store: wgpu::StoreOp::Store,
                 },
-            })],
+            })
+        };
+        let [r, g, b] = clear_color.map(f64::from);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("scene pass"),
+            color_attachments: &[
+                attachment(color, wgpu::Color { r, g, b, a: 1.0 }),
+                // Background keeps a zero normal, which edge detection relies on.
+                attachment(normals, wgpu::Color::TRANSPARENT),
+            ],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: depth,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Discard,
+                    // Edge detection reads it.
+                    store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -236,23 +241,4 @@ impl ScenePass {
             }
         }
     }
-}
-
-pub fn depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
-    device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some("scene depth"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        })
-        .create_view(&Default::default())
 }

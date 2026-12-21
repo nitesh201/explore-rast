@@ -69,6 +69,13 @@ they are in the URL (see [Configure a run](#configure-a-run)).
   **Stylization** toggles monochrome cel shading (on by default): diffuse light
   snaps to evenly spaced **Bands** (2–6), surface colors are ignored, and the
   background turns gray.
+  **Line art** draws black lines found by Canny edge detection on two
+  sources: depth jumps give silhouettes and normal changes give creases (wall
+  corners, cube edges). Each source has its own toggle and Low/High hysteresis
+  thresholds; lines are 1 pixel wide. **Debug views** swaps the final image
+  for the detected edges (red depth, cyan normals, white both, gray for weak
+  edges that were dropped), the blurred depth, or the blurred normals, which
+  helps when tuning thresholds.
   **Diagnostics** shows smoothed browser frame timings (not GPU timings), the
   canvas size, and the adapter.
 - **Link to this setup** writes the seed, mode, and configurable settings into
@@ -95,6 +102,8 @@ Query parameters set the starting state, e.g.
 | `light=x,y,z` | Direction toward the light |
 | `intensity=F`, `ambient=F` | Light intensity and ambient level |
 | `cel=0\|1`, `bands=N` | Monochrome cel shading and its band count (N ≥ 2) |
+| `depth_edges=off\|L,H`, `normal_edges=off\|L,H` | Turn a line-art source off, or set its Low/High thresholds (0 < L ≤ H) |
+| `view=shaded\|edges\|depth\|normals` | Final image or a debug view |
 
 Unknown parameters and bad values are reported as console warnings and ignored.
 Parameters are a chosen subset of `Settings`, defined in `src/config.rs`; tile
@@ -107,7 +116,7 @@ edits are never encoded, since links regenerate from the seed.
 | `src/main.rs` | Browser entry point and panic reporting |
 | `src/app.rs` | Canvas/window lifecycle, async startup, event routing, frame order |
 | `src/input.rs` | Keys, Esc, orbit drags and zoom, Walk-mode mouse look and pointer capture |
-| `src/settings.rs` | Every runtime tunable, grouped (`Lighting`, `Look`, `Stylization`), with defaults |
+| `src/settings.rs` | Every runtime tunable, grouped (`Lighting`, `Look`, `Stylization`, `LineArt`, `Debug`), with defaults |
 | `src/config.rs` | URL query parameters ↔ settings and start options |
 | `src/world/mod.rs` | Tile grid, seeded generation, editing rules, circle/wall collision |
 | `src/world/props.rs` | Prop types, placement rules, prop collision |
@@ -115,9 +124,10 @@ edits are never encoded, since links regenerate from the seed.
 | `src/scene/camera.rs` | Orbit camera, projection, clip planes |
 | `src/scene/mesh.rs` | CPU meshes: walls, floor, props (`Geometry` with named index ranges) |
 | `src/render/renderer.rs` | Device, canvas surface, resize, frame encoding and submission |
-| `src/render/scene_pass.rs` | Scene pipeline, mesh buffers, per-draw uniforms, draws |
+| `src/render/scene_pass.rs` | Scene pipeline, mesh buffers, per-draw uniforms, draws (color + normals + depth) |
+| `src/render/post.rs` | Screen-space passes: `Target` (every offscreen texture) and the `PASSES` table |
 | `src/render/uniforms.rs` | CPU mirrors of WGSL uniform structs (tested against the WGSL) |
-| `src/shaders/` | WGSL; `scene.wgsl` transforms and lights (or cel-shades) the world |
+| `src/shaders/` | WGSL; `scene.wgsl` transforms and lights (or cel-shades) the world; `post.wgsl` blur, Canny, composite |
 | `src/ui/` | Debug window: `editor.rs` (modes, seed, map), `panels.rs` (one per settings group) |
 | `scripts/smoke.sh` | Headless-Chrome browser check (see Checks) |
 | `index.html` | Canvas, loading/error message, minimal browser shell |
@@ -155,11 +165,17 @@ geometry, and passes directly. Common changes:
   `uniform_layouts_match_wgsl` test fails until sizes and offsets agree. To make
   it reproducible from links, add it to `apply_query` and `to_query` in
   `src/config.rs`.
-- **Add a shader pass.** Put the WGSL in `src/shaders/` (tests validate every
-  file there). Create its pipeline and resources in a new `src/render/` module,
-  following `scene_pass.rs`, and encode it in `Renderer::draw` in
+- **Add a screen-space pass.** Write a fragment entry point in
+  `src/shaders/post.wgsl`, add a row to `PASSES` in `src/render/post.rs`
+  naming its input and output `Target`s, and add a `Target` variant (binding,
+  format, label) for any new texture. Passes run in table order after the scene
+  pass; the last one writes `Target::Output`, the canvas.
+- **Add another kind of pass.** Put the WGSL in `src/shaders/` (tests validate
+  every file there). Create its pipeline and resources in a new `src/render/`
+  module, following `scene_pass.rs`, and encode it in `Renderer::draw` in
   `src/render/renderer.rs`. Compute work goes at the marked point before the
-  scene pass.
+  scene pass. Note that the tests use naga, which accepts some WGSL that
+  Chrome rejects; run `scripts/smoke.sh` to catch those.
 - **Try a configuration.** Use URL parameters, or set things in the UI and
   press **Link to this setup**. `scripts/smoke.sh name='query' …` screenshots
   any set of configurations.
@@ -184,9 +200,9 @@ uniform struct must match its WGSL counterpart's size and field offsets.
 The WASM checks compile the actual application; native checks alone do not.
 
 `scripts/smoke.sh` builds, serves `dist/` on a free local port, and loads the
-app in headless Chrome with WebGPU for each case (default: one per mode). It
-waits for rendered frames, fails on startup messages or console errors, and saves
-screenshots to `target/smoke/`. This catches WGSL that naga accepts but Chrome's
+app in headless Chrome with WebGPU for each case (default: one per mode and
+debug view). It waits for rendered frames, fails on startup messages or console
+errors, and saves screenshots to `target/smoke/`. This catches WGSL that naga accepts but Chrome's
 compiler rejects. Pass `name='query'` arguments for other configurations,
 `--no-build` to reuse `dist/`, and set `CHROME` if Chrome is not in
 `/Applications`. It runs where Chrome and the GPU are (the Mac), and needs

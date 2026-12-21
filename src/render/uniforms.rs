@@ -4,7 +4,10 @@
 
 use glam::Mat4;
 
-use crate::settings::{Lighting, Stylization};
+use crate::{
+    scene::camera::{FAR, NEAR},
+    settings::{Lighting, LineArt, Stylization, View},
+};
 
 /// `SceneUniforms` in scene.wgsl.
 #[repr(C)]
@@ -38,6 +41,40 @@ impl SceneUniforms {
             light: [x, y, z, lighting.intensity],
             params: [lighting.ambient, 0.0, 0.0, 0.0],
             shading: [u32::from(stylization.cel), stylization.bands.max(2), 0, 0],
+        }
+    }
+}
+
+/// `PostUniforms` in post.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct PostUniforms {
+    /// x = near, y = far clip plane.
+    pub depth_range: [f32; 4],
+    /// x, y = depth low, high · z, w = normal low, high.
+    pub thresholds: [f32; 4],
+    /// x = depth lines on · y = normal lines on · w = view (`View` order).
+    pub flags: [u32; 4],
+}
+
+impl PostUniforms {
+    pub fn new(line_art: &LineArt, view: View) -> Self {
+        let (depth, normals) = (line_art.depth, line_art.normals);
+        let view = match view {
+            View::Shaded => 0,
+            View::Edges => 1,
+            View::Depth => 2,
+            View::Normals => 3,
+        };
+        Self {
+            depth_range: [NEAR, FAR, 0.0, 0.0],
+            thresholds: [depth.low, depth.high, normals.low, normals.high],
+            flags: [
+                u32::from(depth.enabled),
+                u32::from(normals.enabled),
+                0,
+                view,
+            ],
         }
     }
 }
@@ -92,14 +129,21 @@ mod tests {
 
     #[test]
     fn uniform_layouts_match_wgsl() {
-        let rust = [layout!(SceneUniforms {
-            view_projection,
-            model,
-            color,
-            light,
-            params,
-            shading,
-        })];
+        let rust = [
+            layout!(SceneUniforms {
+                view_projection,
+                model,
+                color,
+                light,
+                params,
+                shading,
+            }),
+            layout!(PostUniforms {
+                depth_range,
+                thresholds,
+                flags,
+            }),
+        ];
         let shaders = shaders();
         for (name, size, fields) in rust {
             let mut found = false;

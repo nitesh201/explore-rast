@@ -29,20 +29,31 @@ fn vs_main(
     return out;
 }
 
+struct FragmentOutput {
+    @location(0) color: vec4<f32>,
+    // World-space normal for edge detection; w = 1 marks geometry (background is 0).
+    @location(1) normal: vec4<f32>,
+};
+
 @fragment
-fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+fn fs_main(in: VertexOutput) -> FragmentOutput {
+    let normal = normalize(in.normal);
     // The UI allows a zero direction: keep it finite and let ambient light dominate.
     let direction = uniforms.light.xyz / max(length(uniforms.light.xyz), 0.0001);
-    let diffuse = max(dot(normalize(in.normal), direction), 0.0);
+    let diffuse = max(dot(normal, direction), 0.0);
     let ambient = uniforms.params.x;
+    var out: FragmentOutput;
+    out.normal = vec4(normal, 1.0);
     if uniforms.shading.x == 1u {
         // Cel shading: snap light to evenly spaced bands from unlit (0) to fully lit (1).
         // Monochrome: surface colors are ignored.
         let bands = f32(uniforms.shading.y);
         let lit = clamp(diffuse * uniforms.light.w, 0.0, 1.0);
         let band = min(floor(lit * bands), bands - 1.0) / (bands - 1.0);
-        return vec4(vec3(ambient + (1.0 - ambient) * band), 1.0);
+        out.color = vec4(vec3(ambient + (1.0 - ambient) * band), 1.0);
+    } else {
+        let lighting = ambient + diffuse * uniforms.light.w;
+        out.color = vec4(uniforms.color.rgb * in.color * lighting, 1.0);
     }
-    let linear_color = uniforms.color.rgb * in.color * (ambient + diffuse * uniforms.light.w);
-    return vec4(linear_color, 1.0);
+    return out;
 }

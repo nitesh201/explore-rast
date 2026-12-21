@@ -3,6 +3,8 @@
 pub mod uniforms;
 
 #[cfg(target_arch = "wasm32")]
+mod post;
+#[cfg(target_arch = "wasm32")]
 mod renderer;
 #[cfg(target_arch = "wasm32")]
 mod scene_pass;

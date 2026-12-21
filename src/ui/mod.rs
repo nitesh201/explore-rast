@@ -78,6 +78,10 @@ impl DebugUi {
                     ui.collapsing("Stylization", |ui| {
                         panels::stylization(ui, &mut settings.stylization);
                     });
+                    ui.collapsing("Line art", |ui| {
+                        panels::line_art(ui, &mut settings.line_art);
+                    });
+                    ui.collapsing("Debug views", |ui| panels::debug(ui, &mut settings.debug));
                     ui.collapsing("Diagnostics", |ui| {
                         panels::diagnostics(ui, self.frame_seconds, resolution, adapter);
                     });
