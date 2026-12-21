@@ -8,6 +8,10 @@ rust-version = "1.95"
 bytemuck = { version = "1.25", features = ["derive"] }
 glam = "0.32"
 
+[dev-dependencies]
+# Same naga as wgpu, so `cargo test` checks WGSL and uniform layouts without a browser.
+naga = { version = "30.0.2", features = ["wgsl-in"] }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 console_error_panic_hook = "0.1"
 egui = { version = "0.38.1", features = ["default_fonts"] }
@@ -15,7 +19,7 @@ egui-wgpu = { version = "0.38.1", default-features = false }
 egui-winit = { version = "0.38.1", default-features = false }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Document", "Element", "HtmlCanvasElement", "HtmlElement", "Navigator", "Window", "console"] }
+web-sys = { version = "0.3", features = ["Document", "Element", "EventTarget", "History", "HtmlCanvasElement", "HtmlElement", "Location", "MouseEvent", "Navigator", "Window", "console"] }
 web-time = "1.1"
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "webgpu"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }

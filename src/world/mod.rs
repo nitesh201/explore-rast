@@ -1,27 +1,51 @@
 //! Tile world shared by generation, editing, rendering, and collision.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub mod props;
+
 use glam::Vec2;
+use props::Prop;
 
 pub const SIZE: usize = 40;
 pub const PLAYER_RADIUS: f32 = 0.22;
 
+/// A small deterministic PRNG (LCG) for reproducible layouts.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, limit: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1);
+        ((self.0 >> 32) as usize) % limit
+    }
+
+    fn range(&mut self, min: f32, max: f32) -> f32 {
+        min + (max - min) * self.below(1 << 16) as f32 / (1 << 16) as f32
+    }
+}
+
 pub struct World {
     floors: Vec<bool>,
     pub spawn: Vec2,
+    pub props: Vec<Prop>,
+    /// The seed this layout was generated from; edits do not change it.
+    pub seed: u32,
+    /// Seed and requested count of the last `scatter_props`.
+    pub prop_seed: u32,
+    pub prop_count: usize,
     pub revision: u64,
 }
 
 impl World {
-    pub fn generate(seed: u32) -> Self {
-        // A small deterministic PRNG for reproducible layouts.
-        let mut state = u64::from(seed);
-        let mut random = |limit: usize| {
-            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
-            ((state >> 32) as usize) % limit
-        };
+    /// A connected layout from `seed`, with up to `props` props scattered in it.
+    pub fn generate(seed: u32, props: usize) -> Self {
+        let mut rng = Rng(u64::from(seed));
+        let mut random = |limit: usize| rng.below(limit);
         let mut world = Self {
             floors: vec![false; SIZE * SIZE],
             spawn: Vec2::ZERO,
+            props: Vec::new(),
+            seed,
+            prop_seed: seed,
+            prop_count: 0,
             revision: 0,
         };
         let mut previous = None;
@@ -48,6 +72,7 @@ impl World {
             }
             previous = Some(center);
         }
+        world.scatter_props(seed, props);
         world
     }
 
@@ -68,12 +93,16 @@ impl World {
         if *tile != floor {
             *tile = floor;
             self.revision = self.revision.wrapping_add(1);
+            if !floor {
+                self.drop_crowded_props();
+            }
         }
     }
 
     pub fn set_spawn(&mut self, x: usize, z: usize) {
         if self.is_floor(x as i32, z as i32) {
             self.spawn = Vec2::new(x as f32 + 0.5, z as f32 + 0.5);
+            self.drop_prop_at(x as i32, z as i32);
         }
     }
 
@@ -92,7 +121,7 @@ impl World {
                 }
             }
         }
-        true
+        self.clear_of_props(position)
     }
 
     pub fn move_player(&self, position: &mut Vec2, delta: Vec2) {
@@ -115,12 +144,13 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use props::DEFAULT_PROPS;
 
     #[test]
     fn layouts_are_repeatable_connected_and_enclosed() {
         for seed in 0..100 {
-            let world = World::generate(seed);
-            assert_eq!(world.floors, World::generate(seed).floors);
+            let world = World::generate(seed, DEFAULT_PROPS);
+            assert_eq!(world.floors, World::generate(seed, DEFAULT_PROPS).floors);
             assert!(world.can_stand(world.spawn));
             let mut visited = vec![false; SIZE * SIZE];
             let mut pending = vec![(world.spawn.x as i32, world.spawn.y as i32)];
@@ -144,13 +174,20 @@ mod tests {
                 assert!(!world.is_floor(SIZE as i32 - 1, i));
             }
         }
-        assert_ne!(World::generate(1).floors, World::generate(2).floors);
+        assert_ne!(
+            World::generate(1, DEFAULT_PROPS).floors,
+            World::generate(2, DEFAULT_PROPS).floors
+        );
     }
 
     fn corridor() -> World {
         let mut world = World {
             floors: vec![false; SIZE * SIZE],
             spawn: Vec2::new(2.5, 2.5),
+            props: Vec::new(),
+            seed: 0,
+            prop_seed: 0,
+            prop_count: 0,
             revision: 0,
         };
         for z in 1..8 {
