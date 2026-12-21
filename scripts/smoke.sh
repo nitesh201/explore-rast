@@ -32,6 +32,8 @@ if ((${#cases[@]} == 0)); then
     cases=(
         default= walk=mode=walk edges=view=edges depth=view=depth normals=view=normals
         styled='width=3&calligraphy=0.8&dash=12,6&wobble=2'
+        gallery='stage=gallery'
+        gallery-styled='stage=gallery&width=3&calligraphy=0.7&wobble=1.5'
     )
 fi
 

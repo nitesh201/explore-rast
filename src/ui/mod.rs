@@ -117,6 +117,7 @@ impl DebugUi {
 fn link_to_setup(scene: &Scene, settings: &Settings) {
     let world = &scene.world;
     let start = StartOptions {
+        stage: scene.stage,
         seed: world.seed,
         mode: if scene.playing {
             Mode::Walk

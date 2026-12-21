@@ -250,8 +250,228 @@ fn prop_mesh(prop: &Prop, vertices: &mut Vec<Vertex>, indices: &mut Vec<u32>) {
     indices.extend(tris.iter().map(|i| base + i));
 }
 
+/// Half the side of the gallery's floor.
+pub const GALLERY_HALF: f32 = 8.0;
+
+/// The gallery stage: smooth, curved shapes on a plain floor, for line art that
+/// follows curved silhouettes. Shapes go in the `props` range (vertex colors), the
+/// floor in `floor`; there are no walls.
+pub fn gallery() -> Geometry {
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    let h = GALLERY_HALF;
+    vertices.extend(
+        [[-h, 0., h], [h, 0., h], [h, 0., -h], [-h, 0., -h]].map(|position| Vertex {
+            position,
+            normal: [0., 1., 0.],
+            color: WHITE,
+        }),
+    );
+    indices.extend([0, 1, 2, 0, 2, 3]);
+    let floor = 0..6;
+    for (_, shape) in GALLERY_SHAPES {
+        shape(&mut vertices, &mut indices);
+    }
+    let props = floor.end..indices.len() as u32;
+    Geometry {
+        vertices,
+        indices,
+        walls: 0..0,
+        floor,
+        props,
+    }
+}
+
+type ShapeBuilder = fn(&mut Vec<Vertex>, &mut Vec<u32>);
+
+/// The gallery's shapes, each a closed surface.
+const GALLERY_SHAPES: [(&str, ShapeBuilder); 4] = [
+    ("torus", |vertices, indices| {
+        let (major, minor) = (1.1, 0.38);
+        let place = Mat4::from_translation(Vec3::new(-2.8, 1.5, -2.2))
+            * Mat4::from_rotation_x(55_f32.to_radians());
+        // u around the tube, v around the ring: n = ∂u × ∂v points outward.
+        surface(
+            vertices,
+            indices,
+            [0.85, 0.6, 0.1],
+            [24, 72],
+            place,
+            |u, v| {
+                let (tube, ring) = (u * TAU, v * TAU);
+                let radius = major + minor * tube.cos();
+                Vec3::new(radius * ring.cos(), minor * tube.sin(), radius * ring.sin())
+            },
+        );
+    }),
+    ("knot", |vertices, indices| {
+        // A (2, 3) torus knot tube, standing up (curve z becomes world y).
+        let (scale, tube) = (0.45, 0.2);
+        let place = Mat4::from_translation(Vec3::new(2.8, 1.1, -2.2))
+            * Mat4::from_rotation_x(-PI / 2.0)
+            * Mat4::from_scale(Vec3::splat(scale));
+        let curve = |t: f32| {
+            let r = 2.0 + (3.0 * t).cos();
+            Vec3::new(r * (2.0 * t).cos(), r * (2.0 * t).sin(), (3.0 * t).sin())
+        };
+        surface(
+            vertices,
+            indices,
+            [0.1, 0.3, 0.8],
+            [12, 240],
+            place,
+            |u, v| {
+                let t = v * TAU;
+                let tangent = (curve(t + 1e-3) - curve(t - 1e-3)).normalize();
+                // The tangent never points along z, so this frame is defined everywhere
+                // and closes up after one loop. (T, N, B) is right-handed, so
+                // ∂u × ∂v points away from the curve.
+                let binormal = tangent.cross(Vec3::Z).normalize();
+                let normal = binormal.cross(tangent);
+                let angle = u * TAU;
+                curve(t) + (normal * angle.cos() + binormal * angle.sin()) * (tube / scale)
+            },
+        );
+    }),
+    ("superellipsoid", |vertices, indices| {
+        // Rounded box: |x|^(2/e) + ... = 1 with a small exponent e.
+        let (size, e) = (0.9, 0.3);
+        let place = Mat4::from_translation(Vec3::new(2.6, size + 0.1, 2.6))
+            * Mat4::from_rotation_y(30_f32.to_radians())
+            * Mat4::from_scale(Vec3::splat(size));
+        // Signed power. Rounding leaves cos(±π/2) a tiny nonzero, which the small
+        // exponent would blow up (and give the wrong sign at the poles): snap it.
+        let power = |x: f32| {
+            if x.abs() < 1e-6 {
+                0.0
+            } else {
+                x.signum() * x.abs().powf(e)
+            }
+        };
+        surface(
+            vertices,
+            indices,
+            [0.7, 0.08, 0.1],
+            [32, 64],
+            place,
+            |u, v| {
+                let (latitude, longitude) = ((u - 0.5) * PI, v * TAU);
+                let ring = power(latitude.cos());
+                Vec3::new(
+                    ring * power(longitude.cos()),
+                    power(latitude.sin()),
+                    ring * power(longitude.sin()),
+                )
+            },
+        );
+    }),
+    ("blob", |vertices, indices| {
+        // A sphere with smooth bumps, so its silhouette has concave stretches.
+        let place = Mat4::from_translation(Vec3::new(-2.6, 1.25, 2.6));
+        surface(
+            vertices,
+            indices,
+            [0.2, 0.6, 0.15],
+            [40, 80],
+            place,
+            |u, v| {
+                let (latitude, longitude) = ((u - 0.5) * PI, v * TAU);
+                let radius = 1.0 + 0.18 * (3.0 * longitude).sin() * (4.0 * latitude).sin();
+                radius
+                    * Vec3::new(
+                        latitude.cos() * longitude.cos(),
+                        latitude.sin(),
+                        latitude.cos() * longitude.sin(),
+                    )
+            },
+        );
+    }),
+];
+
+/// Appends the surface `f(u, v)` for u, v in [0, 1] on a grid of `steps`, placed by
+/// `place` (a rotation, translation, and uniform scale). Normals are ∂f/∂u × ∂f/∂v
+/// by central differences, so `f` must make that point outward; where it vanishes
+/// (poles) they are taken just inside the grid. Seams and poles repeat vertices
+/// as exact copies, so the surface is closed and shades without visible seams.
+fn surface(
+    vertices: &mut Vec<Vertex>,
+    indices: &mut Vec<u32>,
+    color: [f32; 3],
+    [nu, nv]: [u32; 2],
+    place: Mat4,
+    f: impl Fn(f32, f32) -> Vec3,
+) {
+    const H: f32 = 1e-3;
+    let normal_at = |u: f32, v: f32| {
+        let du = f(u + H, v) - f(u - H, v);
+        let dv = f(u, v + H) - f(u, v - H);
+        du.cross(dv)
+    };
+    let base = vertices.len() as u32;
+    let at = |i: u32, j: u32| base + i * (nv + 1) + j;
+    for i in 0..=nu {
+        for j in 0..=nv {
+            let (u, v) = (i as f32 / nu as f32, j as f32 / nv as f32);
+            let mut normal = normal_at(u, v);
+            if normal.length_squared() < 1e-12 {
+                let inward = |x: f32| if x < 0.5 { x + 2.0 * H } else { x - 2.0 * H };
+                normal = normal_at(inward(u), inward(v));
+            }
+            vertices.push(Vertex {
+                position: place.transform_point3(f(u, v)).to_array(),
+                normal: place.transform_vector3(normal).normalize().to_array(),
+                color,
+            });
+        }
+    }
+    // Make seams and poles exact copies, so they meet and shade identically instead
+    // of differing by rounding.
+    let same = |a: u32, b: u32, vertices: &[Vertex]| {
+        let [a, b] = [a, b].map(|k| Vec3::from(vertices[k as usize].position));
+        a.distance(b) < 1e-4
+    };
+    for i in 0..=nu {
+        if same(at(i, 0), at(i, nv), vertices) {
+            vertices[at(i, nv) as usize] = vertices[at(i, 0) as usize];
+        }
+        if (1..=nv).all(|j| same(at(i, 0), at(i, j), vertices)) {
+            // A pole: one point with one normal (the average of the nudged ones), so
+            // every face around it agrees on which way it faces.
+            let normal: Vec3 = (0..nv)
+                .map(|j| Vec3::from(vertices[at(i, j) as usize].normal))
+                .sum();
+            let pole = Vertex {
+                normal: normal.normalize().to_array(),
+                ..vertices[at(i, 0) as usize]
+            };
+            for j in 0..=nv {
+                vertices[at(i, j) as usize] = pole;
+            }
+        }
+    }
+    for j in 0..=nv {
+        if same(at(0, j), at(nu, j), vertices) {
+            vertices[at(nu, j) as usize] = vertices[at(0, j) as usize];
+        }
+    }
+    for i in 0..nu {
+        for j in 0..nv {
+            let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+            for triangle in [[a, b, c], [a, c, d]] {
+                let [p, q, r] = triangle.map(|k| Vec3::from(vertices[k as usize].position));
+                // Poles collapse one triangle of each quad.
+                if (q - p).cross(r - p).length_squared() > 1e-12 {
+                    indices.extend(triangle);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
     use crate::world::props::DEFAULT_PROPS;
 
@@ -271,17 +491,71 @@ mod tests {
         assert!(!props.is_empty(), "props are drawn after the floor");
         assert_eq!(props.end as usize, indices.len());
         assert!(indices.iter().all(|i| (*i as usize) < vertices.len()));
+        assert_faces_point_outward(&vertices, &indices);
+    }
+
+    /// Front faces (counter-clockwise) agree with every corner's normal, which also
+    /// covers smooth-shaded shapes.
+    fn assert_faces_point_outward(vertices: &[Vertex], indices: &[u32]) {
         for face in indices.chunks_exact(3) {
             let a = Vec3::from(vertices[face[0] as usize].position);
             let b = Vec3::from(vertices[face[1] as usize].position);
             let c = Vec3::from(vertices[face[2] as usize].position);
-            // Front faces (counter-clockwise) agree with every corner's normal, which
-            // also covers smooth-shaded props.
             let face_normal = (b - a).cross(c - a);
             for corner in face {
                 let normal = Vec3::from(vertices[*corner as usize].normal);
                 assert!(face_normal.dot(normal) > 0.0, "{face:?}");
             }
+        }
+    }
+
+    #[test]
+    fn gallery_shapes_are_closed_and_outward() {
+        let Geometry {
+            vertices,
+            indices,
+            walls,
+            floor,
+            props,
+        } = gallery();
+        assert!(walls.is_empty());
+        assert_eq!((floor.start, floor.end), (0, 6));
+        assert_eq!(props.start, floor.end);
+        assert_eq!(props.end as usize, indices.len());
+        assert_faces_point_outward(&vertices, &indices);
+        for (name, shape) in GALLERY_SHAPES {
+            let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+            shape(&mut vertices, &mut indices);
+            assert!(
+                vertices.iter().all(|v| v.position[1] > 0.0),
+                "{name} is above the floor"
+            );
+            assert!(vertices.iter().all(|v| v.position[0].abs() < GALLERY_HALF));
+            // Outward faces enclose a positive volume (divergence theorem).
+            let volume: f32 = indices
+                .chunks_exact(3)
+                .map(|f| {
+                    let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(vertices[f[k] as usize].position));
+                    a.dot(b.cross(c)) / 6.0
+                })
+                .sum();
+            assert!(volume > 0.1, "{name}: volume {volume}");
+            // Closed: with seam and pole copies at identical positions, every edge
+            // (as a pair of positions) borders exactly two faces.
+            let key = |i: u32| vertices[i as usize].position.map(f32::to_bits);
+            let mut edges: HashMap<_, u32> = HashMap::new();
+            for face in indices.chunks_exact(3) {
+                for k in 0..3 {
+                    let (a, b) = (key(face[k]), key(face[(k + 1) % 3]));
+                    *edges
+                        .entry(if a < b { (a, b) } else { (b, a) })
+                        .or_default() += 1;
+                }
+            }
+            assert!(
+                edges.values().all(|&faces| faces == 2),
+                "{name} has open or non-manifold edges"
+            );
         }
     }
 }

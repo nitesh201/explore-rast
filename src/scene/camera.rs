@@ -22,19 +22,33 @@ pub struct Camera {
     yaw: f32,
     pitch: f32,
     distance: f32,
+    /// The point orbited around.
+    target: Vec3,
 }
 
 impl Default for Camera {
+    /// Overlooking the whole dungeon.
     fn default() -> Self {
         Self {
             yaw: 0.65,
             pitch: 0.9,
             distance: 55.0,
+            target: Vec3::new(SIZE as f32 / 2.0, 0.0, SIZE as f32 / 2.0),
         }
     }
 }
 
 impl Camera {
+    /// Close to the gallery's shapes, from a low angle.
+    pub fn gallery() -> Self {
+        Self {
+            yaw: 0.5,
+            pitch: 0.42,
+            distance: 13.0,
+            target: Vec3::new(0.0, 0.9, 0.0),
+        }
+    }
+
     pub fn orbit(&mut self, delta: [f32; 2]) {
         self.yaw -= delta[0] * 0.008;
         self.pitch = (self.pitch + delta[1] * 0.008).clamp(-1.4, 1.4);
@@ -44,14 +58,17 @@ impl Camera {
         self.distance = (self.distance * (-delta * 0.12).exp()).clamp(2.5, 90.0);
     }
 
-    pub fn view_projection(&self, aspect: f32) -> Mat4 {
-        let target = Vec3::new(SIZE as f32 / 2.0, 0.0, SIZE as f32 / 2.0);
+    pub fn eye(&self) -> Vec3 {
         let offset = Vec3::new(
             self.yaw.sin() * self.pitch.cos(),
             self.pitch.sin(),
             self.yaw.cos() * self.pitch.cos(),
         ) * self.distance;
-        projection(aspect) * Mat4::look_at_rh(target + offset, target, Vec3::Y)
+        self.target + offset
+    }
+
+    pub fn view_projection(&self, aspect: f32) -> Mat4 {
+        projection(aspect) * Mat4::look_at_rh(self.eye(), self.target, Vec3::Y)
     }
 }
 

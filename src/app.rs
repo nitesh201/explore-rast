@@ -275,7 +275,10 @@ fn configured_start() -> (Scene, Settings) {
     if let Some(prop_seed) = start.prop_seed {
         scene.world.scatter_props(prop_seed, start.props);
     }
-    if start.mode == Mode::Walk {
+    scene.set_stage(start.stage);
+    if start.mode == Mode::Walk && !scene.can_walk() {
+        web_sys::console::warn_1(&"ignored `mode=walk`: only the dungeon can be walked".into());
+    } else if start.mode == Mode::Walk {
         scene.respawn();
         scene.playing = true;
     }

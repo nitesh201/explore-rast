@@ -5,10 +5,7 @@ use glam::Mat4;
 
 use super::{post::Target, uniforms::SceneUniforms};
 use crate::{
-    scene::{
-        Scene,
-        mesh::{self, Vertex},
-    },
+    scene::{Scene, mesh::Vertex},
     settings::Settings,
 };
 
@@ -137,7 +134,7 @@ impl ScenePass {
         if self.mesh_revision == scene.world.revision {
             return;
         }
-        let geometry = mesh::geometry(&scene.world);
+        let geometry = scene.geometry();
         for (buffer, bytes, usage, label) in [
             (
                 &mut self.vertices,

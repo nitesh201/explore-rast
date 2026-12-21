@@ -6,6 +6,7 @@
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
 use crate::{
+    scene::Stage,
     settings::{EdgeSettings, Settings, Shading, View},
     world::props::DEFAULT_PROPS,
 };
@@ -19,6 +20,7 @@ pub enum Mode {
 /// State that only matters when the app starts.
 #[derive(Debug, PartialEq)]
 pub struct StartOptions {
+    pub stage: Stage,
     pub seed: u32,
     pub mode: Mode,
     pub props: usize,
@@ -29,6 +31,7 @@ pub struct StartOptions {
 impl Default for StartOptions {
     fn default() -> Self {
         Self {
+            stage: Stage::Dungeon,
             seed: 1,
             mode: Mode::Edit,
             props: DEFAULT_PROPS,
@@ -47,6 +50,10 @@ pub fn apply_query(query: &str, settings: &mut Settings, start: &mut StartOption
         }
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
         let applied = match key {
+            "stage" => set(
+                &mut start.stage,
+                Stage::ALL.into_iter().find(|s| s.name() == value),
+            ),
             "seed" => set(&mut start.seed, value.parse().ok()),
             "mode" => set(
                 &mut start.mode,
@@ -150,7 +157,11 @@ pub fn apply_query(query: &str, settings: &mut Settings, start: &mut StartOption
 /// at their defaults are left out, except `seed`.
 pub fn to_query(settings: &Settings, start: &StartOptions) -> String {
     let defaults = Settings::default();
-    let mut pairs = vec![format!("seed={}", start.seed)];
+    let mut pairs = Vec::new();
+    if start.stage != Stage::Dungeon {
+        pairs.push(format!("stage={}", start.stage.name()));
+    }
+    pairs.push(format!("seed={}", start.seed));
     if start.mode == Mode::Walk {
         pairs.push("mode=walk".into());
     }
@@ -318,6 +329,7 @@ mod tests {
         assert_eq!(
             start,
             StartOptions {
+                stage: Stage::Dungeon,
                 seed: 7,
                 mode: Mode::Walk,
                 props: 5,
@@ -353,9 +365,9 @@ mod tests {
         let (settings, start, warnings) = parse(concat!(
             "seed=x&wat=1&mode=fly&light=1,2&ambient=NaN",
             "&intensity=2&props=-1&bands=1",
-            "&depth_edges=0.5,0.1&normal_edges=0.1&view=x&shading=x",
+            "&depth_edges=0.5,0.1&normal_edges=0.1&view=x&shading=x&stage=moon",
         ));
-        assert_eq!(warnings.len(), 11, "{warnings:?}");
+        assert_eq!(warnings.len(), 12, "{warnings:?}");
         assert_eq!(start, StartOptions::default());
         assert_eq!(
             settings.lighting.direction,
@@ -394,7 +406,7 @@ mod tests {
     #[test]
     fn to_query_round_trips() {
         let query = concat!(
-            "seed=9&mode=walk&props=0&prop_seed=4",
+            "stage=gallery&seed=9&mode=walk&props=0&prop_seed=4",
             "&light=0.25,1,0&ambient=0.05&shading=lambert&bands=4",
             "&depth_edges=0.02,0.04&normal_edges=off",
             "&width=2.5&crease_weight=0.5",
