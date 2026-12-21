@@ -113,19 +113,28 @@ impl DebugUi {
 }
 
 /// Rewrites the address bar so reloading or sharing the URL starts this setup.
-/// Manual tile edits are not included: the link regenerates from the seed.
+/// Manual tile edits are not included: the link regenerates from the seed. On a
+/// procedural stage the seed is that stage's, and dungeon props are left out.
 fn link_to_setup(scene: &Scene, settings: &Settings) {
     let world = &scene.world;
-    let start = StartOptions {
-        stage: scene.stage,
-        seed: world.seed,
-        mode: if scene.playing {
-            Mode::Walk
-        } else {
-            Mode::Edit
-        },
-        props: world.prop_count,
-        prop_seed: Some(world.prop_seed),
+    let start = if scene.stage.is_procedural() {
+        StartOptions {
+            stage: scene.stage,
+            seed: scene.seed,
+            ..StartOptions::default()
+        }
+    } else {
+        StartOptions {
+            stage: scene.stage,
+            seed: world.seed,
+            mode: if scene.playing {
+                Mode::Walk
+            } else {
+                Mode::Edit
+            },
+            props: world.prop_count,
+            prop_seed: Some(world.prop_seed),
+        }
     };
     let url = format!("?{}", config::to_query(settings, &start));
     if let Some(history) = web_sys::window().and_then(|w| w.history().ok()) {

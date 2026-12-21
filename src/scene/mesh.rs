@@ -381,7 +381,24 @@ impl Curved {
     ) {
         let [nu, nv] = self.steps();
         let steps = if fine { [nu, nv] } else { [nu / 2, nv / 2] };
-        let place = Mat4::from_translation(Vec3::new(position.x, 0.0, position.y))
+        let base = Vec3::new(position.x, 0.0, position.y);
+        self.append_at(vertices, indices, base, yaw, radius, color, steps);
+    }
+
+    /// Like `append`, but standing on `base` (any height) with an explicit grid size,
+    /// for procedural stages that need ground-following or very coarse shapes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn append_at(
+        self,
+        vertices: &mut Vec<Vertex>,
+        indices: &mut Vec<u32>,
+        base: Vec3,
+        yaw: f32,
+        radius: f32,
+        color: [f32; 3],
+        steps: [u32; 2],
+    ) {
+        let place = Mat4::from_translation(base)
             * Mat4::from_rotation_y(yaw)
             * Mat4::from_scale(Vec3::splat(radius))
             * self.fit(steps);
@@ -446,7 +463,7 @@ pub fn gallery() -> Geometry {
 /// by central differences, so `f` must make that point outward; where it vanishes
 /// (poles) they are taken just inside the grid. Seams and poles repeat vertices
 /// as exact copies, so the surface is closed and shades without visible seams.
-fn surface(
+pub(super) fn surface(
     vertices: &mut Vec<Vertex>,
     indices: &mut Vec<u32>,
     color: [f32; 3],
@@ -522,7 +539,7 @@ fn surface(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::collections::HashMap;
 
     use super::*;
@@ -549,7 +566,7 @@ mod tests {
 
     /// Front faces (counter-clockwise) agree with every corner's normal, which also
     /// covers smooth-shaded shapes.
-    fn assert_faces_point_outward(vertices: &[Vertex], indices: &[u32]) {
+    pub(in crate::scene) fn assert_faces_point_outward(vertices: &[Vertex], indices: &[u32]) {
         for face in indices.chunks_exact(3) {
             let a = Vec3::from(vertices[face[0] as usize].position);
             let b = Vec3::from(vertices[face[1] as usize].position);
@@ -643,7 +660,11 @@ mod tests {
     /// Outward faces enclose a positive volume (divergence theorem). With seam and pole
     /// copies at identical positions, every edge (as a pair of positions) borders
     /// exactly two faces.
-    fn assert_closed_and_outward(name: &str, vertices: &[Vertex], indices: &[u32]) {
+    pub(in crate::scene) fn assert_closed_and_outward(
+        name: &str,
+        vertices: &[Vertex],
+        indices: &[u32],
+    ) {
         let volume: f32 = indices
             .chunks_exact(3)
             .map(|f| {

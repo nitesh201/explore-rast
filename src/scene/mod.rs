@@ -4,6 +4,7 @@
 
 pub mod camera;
 pub mod mesh;
+mod procedural;
 
 use crate::world::{World, props::DEFAULT_PROPS};
 use camera::{Camera, projection};
@@ -16,17 +17,25 @@ pub enum Stage {
     Dungeon,
     /// Curved shapes on a floor, for line art on smooth silhouettes. Orbit only.
     Gallery,
+    /// Seeded hills, ridged mountains, terraced mesas, and rocks. Orbit only.
+    Terrain,
 }
 
 impl Stage {
-    pub const ALL: [Stage; 2] = [Stage::Dungeon, Stage::Gallery];
+    pub const ALL: [Stage; 3] = [Stage::Dungeon, Stage::Gallery, Stage::Terrain];
 
     /// URL and UI name.
     pub fn name(self) -> &'static str {
         match self {
             Stage::Dungeon => "dungeon",
             Stage::Gallery => "gallery",
+            Stage::Terrain => "terrain",
         }
+    }
+
+    /// Stages built from `Scene::seed` rather than the dungeon's tile world.
+    pub fn is_procedural(self) -> bool {
+        matches!(self, Stage::Terrain)
     }
 }
 
@@ -34,6 +43,9 @@ pub struct Scene {
     pub stage: Stage,
     pub camera: Camera,
     pub world: World,
+    /// Seed of the procedural stages. Separate from the dungeon's, so reseeding them
+    /// keeps dungeon edits.
+    pub seed: u32,
     pub playing: bool,
     pub position: Vec2,
     pub yaw: f32,
@@ -55,6 +67,7 @@ impl Scene {
             stage: Stage::Dungeon,
             camera: Camera::default(),
             world,
+            seed,
             playing: false,
             position,
             yaw: 0.0,
@@ -68,6 +81,12 @@ impl Scene {
         self.world = World::generate(seed, props);
         self.world.revision = revision;
         self.respawn();
+    }
+
+    /// Rebuilds the procedural stages from `seed`.
+    pub fn reseed(&mut self, seed: u32) {
+        self.seed = seed;
+        self.world.revision = self.world.revision.wrapping_add(1);
     }
 
     /// Switches what is shown. The camera returns to the stage's view, walking stops,
@@ -87,6 +106,7 @@ impl Scene {
         self.camera = match self.stage {
             Stage::Dungeon => Camera::default(),
             Stage::Gallery => Camera::gallery(),
+            Stage::Terrain => Camera::terrain(),
         };
     }
 
@@ -116,6 +136,7 @@ impl Scene {
         match self.stage {
             Stage::Dungeon => mesh::geometry(&self.world),
             Stage::Gallery => mesh::gallery(),
+            Stage::Terrain => procedural::terrain(self.seed),
         }
     }
 
@@ -204,6 +225,34 @@ mod tests {
         scene.set_stage(Stage::Dungeon);
         assert!(scene.can_walk());
         assert_eq!(scene.geometry().indices.len(), dungeon_triangles);
+    }
+
+    #[test]
+    fn reseeding_procedural_stages_keeps_dungeon_edits() {
+        let mut scene = Scene::default();
+        let spawn = scene.world.spawn;
+        let (x, z) = (spawn.x as usize, spawn.y as usize + 2);
+        let floor = scene.world.is_floor(x as i32, z as i32);
+        scene.world.paint(x, z, !floor);
+        let dungeon = scene.geometry().vertices.len();
+        for stage in Stage::ALL.into_iter().filter(|s| s.is_procedural()) {
+            scene.set_stage(stage);
+            assert!(!scene.can_walk());
+            let before = scene.geometry().vertices;
+            let revision = scene.world.revision;
+            scene.reseed(scene.seed + 1);
+            assert_ne!(scene.world.revision, revision, "rebuilds");
+            let after = scene.geometry().vertices;
+            assert_ne!(
+                bytemuck::cast_slice::<_, u8>(&before),
+                bytemuck::cast_slice::<_, u8>(&after),
+                "{} changes with the seed",
+                stage.name()
+            );
+        }
+        scene.set_stage(Stage::Dungeon);
+        assert_eq!(scene.world.is_floor(x as i32, z as i32), !floor);
+        assert_eq!(scene.geometry().vertices.len(), dungeon);
     }
 
     #[test]

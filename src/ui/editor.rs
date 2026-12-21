@@ -16,6 +16,8 @@ enum Brush {
 
 pub struct Editor {
     seed: u32,
+    /// Seed field of the procedural stages, applied by Generate.
+    stage_seed: u32,
     props: usize,
     prop_seed: u32,
     brush: Brush,
@@ -26,6 +28,7 @@ impl Editor {
     pub fn new(world: &World) -> Self {
         Self {
             seed: world.seed,
+            stage_seed: world.seed,
             props: world.prop_count,
             prop_seed: world.prop_seed,
             brush: Brush::Floor,
@@ -52,7 +55,25 @@ impl Editor {
                 }
                 ui.label("Left-drag to orbit · scroll to zoom");
             });
-            ui.small("Smooth shapes for line art on curved silhouettes");
+            if scene.stage.is_procedural() {
+                ui.horizontal(|ui| {
+                    ui.label("Seed");
+                    ui.add(egui::DragValue::new(&mut self.stage_seed));
+                    if ui.button("Generate").clicked() {
+                        scene.reseed(self.stage_seed);
+                    }
+                    if ui.button("Next seed").clicked() {
+                        self.stage_seed = self.stage_seed.wrapping_add(1);
+                        scene.reseed(self.stage_seed);
+                    }
+                });
+            }
+            ui.small(match scene.stage {
+                Stage::Terrain => {
+                    "Hills, ridges, and terraced mesas: grazing silhouettes and creases"
+                }
+                _ => "Smooth shapes for line art on curved silhouettes",
+            });
             return;
         }
         ui.horizontal(|ui| {

@@ -404,6 +404,17 @@ mod tests {
     }
 
     #[test]
+    fn procedural_stages_round_trip() {
+        for stage in Stage::ALL.into_iter().filter(|s| s.is_procedural()) {
+            let query = format!("stage={}&seed=5", stage.name());
+            let (settings, start, warnings) = parse(&query);
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert_eq!((start.stage, start.seed), (stage, 5));
+            assert_eq!(to_query(&settings, &start), query);
+        }
+    }
+
+    #[test]
     fn to_query_round_trips() {
         let query = concat!(
             "stage=gallery&seed=9&mode=walk&props=0&prop_seed=4",

@@ -49,6 +49,16 @@ impl Camera {
         }
     }
 
+    /// Looking across the terrain toward its mountains.
+    pub fn terrain() -> Self {
+        Self {
+            yaw: 0.6,
+            pitch: 0.38,
+            distance: 58.0,
+            target: Vec3::new(0.0, 2.0, 0.0),
+        }
+    }
+
     pub fn orbit(&mut self, delta: [f32; 2]) {
         self.yaw -= delta[0] * 0.008;
         self.pitch = (self.pitch + delta[1] * 0.008).clamp(-1.4, 1.4);
