@@ -1,12 +1,12 @@
+mod render;
 mod scene;
+mod settings;
 mod world;
 
 #[cfg(target_arch = "wasm32")]
 mod app;
 #[cfg(target_arch = "wasm32")]
 mod input;
-#[cfg(target_arch = "wasm32")]
-mod render;
 #[cfg(target_arch = "wasm32")]
 mod ui;
 

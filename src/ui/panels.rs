@@ -1,19 +1,27 @@
-//! Collapsible panels, one per group of tunables.
-use crate::scene::RenderSettings;
+//! One function per settings group (see `settings`); each draws that group's widgets.
+use crate::settings::{Lighting, Look};
 
-pub fn lighting(ui: &mut egui::Ui, settings: &mut RenderSettings) {
-    ui.label("Wall color (linear RGB)");
-    ui.color_edit_button_rgb(&mut settings.object_color);
+pub fn lighting(ui: &mut egui::Ui, lighting: &mut Lighting) {
     ui.label("Direction toward light");
-    for (axis, value) in ["X", "Y", "Z"]
-        .into_iter()
-        .zip(&mut settings.light_direction)
-    {
+    for (axis, value) in ["X", "Y", "Z"].into_iter().zip(&mut lighting.direction) {
         ui.add(egui::Slider::new(value, -1.0..=1.0).text(axis));
     }
-    ui.add(egui::Slider::new(&mut settings.light_intensity, 0.0..=3.0).text("Intensity"));
-    ui.label("Background (linear RGB)");
-    ui.color_edit_button_rgb(&mut settings.background);
+    ui.add(egui::Slider::new(&mut lighting.intensity, 0.0..=3.0).text("Intensity"));
+    ui.add(egui::Slider::new(&mut lighting.ambient, 0.0..=1.0).text("Ambient"));
+}
+
+pub fn look(ui: &mut egui::Ui, look: &mut Look) {
+    ui.small("Linear RGB");
+    for (label, color) in [
+        ("Walls", &mut look.wall_color),
+        ("Floor", &mut look.floor_color),
+        ("Background", &mut look.background),
+    ] {
+        ui.horizontal(|ui| {
+            ui.color_edit_button_rgb(color);
+            ui.label(label);
+        });
+    }
 }
 
 pub fn diagnostics(ui: &mut egui::Ui, frame_seconds: f32, resolution: [u32; 2], adapter: &str) {

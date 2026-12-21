@@ -1,11 +1,12 @@
-// Keep this layout in sync with renderer::Uniforms; vec4 fields are 16-byte aligned.
-struct Uniforms {
+// Mirrors render::uniforms::SceneUniforms (a test checks the layout).
+struct SceneUniforms {
     view_projection: mat4x4<f32>,
     model: mat4x4<f32>,
     color: vec4<f32>,
-    light: vec4<f32>, // xyz = direction toward light, w = intensity
+    light: vec4<f32>,  // xyz = direction toward light, w = intensity
+    params: vec4<f32>, // x = ambient
 };
-@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(0) var<uniform> uniforms: SceneUniforms;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -26,6 +27,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // The UI allows a zero direction: keep it finite and let ambient light dominate.
     let direction = uniforms.light.xyz / max(length(uniforms.light.xyz), 0.0001);
     let diffuse = max(dot(normalize(in.normal), direction), 0.0);
-    let linear_color = uniforms.color.rgb * (0.15 + diffuse * uniforms.light.w);
+    let linear_color = uniforms.color.rgb * (uniforms.params.x + diffuse * uniforms.light.w);
     return vec4(linear_color, 1.0);
 }

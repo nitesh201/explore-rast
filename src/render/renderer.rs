@@ -4,7 +4,7 @@ use std::sync::Arc;
 use winit::{dpi::PhysicalSize, window::Window};
 
 use super::scene_pass::{self, ScenePass};
-use crate::{app, scene::Scene, ui::UiFrame};
+use crate::{app, scene::Scene, settings::Settings, ui::UiFrame};
 
 pub struct Renderer {
     instance: wgpu::Instance,
@@ -96,6 +96,7 @@ impl Renderer {
         &mut self,
         window: &Arc<Window>,
         scene: &Scene,
+        settings: &Settings,
         ui: UiFrame,
     ) -> Result<(), String> {
         let UiFrame {
@@ -110,7 +111,7 @@ impl Renderer {
                     .update_texture(&self.device, &self.queue, id, &delta);
             }
         }
-        let result = self.draw(window, scene, &paint_jobs, pixels_per_point);
+        let result = self.draw(window, scene, settings, &paint_jobs, pixels_per_point);
         for id in textures_delta.free.drain() {
             self.ui_painter.free_texture(&id);
         }
@@ -121,6 +122,7 @@ impl Renderer {
         &mut self,
         window: &Arc<Window>,
         scene: &Scene,
+        settings: &Settings,
         paint_jobs: &[egui::ClippedPrimitive],
         pixels_per_point: f32,
     ) -> Result<(), String> {
@@ -156,7 +158,8 @@ impl Renderer {
         };
         self.scene_pass.rebuild_world(&self.queue, scene);
         let aspect = self.config.width as f32 / self.config.height as f32;
-        self.scene_pass.update_uniforms(&self.queue, scene, aspect);
+        self.scene_pass
+            .update_uniforms(&self.queue, scene, settings, aspect);
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [self.config.width, self.config.height],
             pixels_per_point,
@@ -179,7 +182,7 @@ impl Renderer {
         );
         // Future compute work can be encoded here, before the scene render pass.
         self.scene_pass
-            .encode(&mut encoder, &view, &self.depth, scene.settings.background);
+            .encode(&mut encoder, &view, &self.depth, settings.look.background);
         {
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("debug UI pass"),

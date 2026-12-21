@@ -1,22 +1,16 @@
 //! The lit scene: pipeline, world mesh buffers, per-draw uniforms, and draw calls.
 use glam::Mat4;
 
-use crate::scene::{
-    Scene,
-    mesh::{self, Vertex},
+use super::uniforms::SceneUniforms;
+use crate::{
+    scene::{
+        Scene,
+        mesh::{self, Vertex},
+    },
+    settings::Settings,
 };
 
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
-
-// Two matrices + two vec4s: matches WGSL alignment without implicit Rust padding.
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Uniforms {
-    view_projection: [[f32; 4]; 4],
-    model: [[f32; 4]; 4],
-    color: [f32; 4],
-    light: [f32; 4],
-}
 
 pub struct ScenePass {
     pipeline: wgpu::RenderPipeline,
@@ -39,7 +33,7 @@ impl ScenePass {
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
-                    min_binding_size: wgpu::BufferSize::new(size_of::<Uniforms>() as u64),
+                    min_binding_size: wgpu::BufferSize::new(size_of::<SceneUniforms>() as u64),
                 },
                 count: None,
             }],
@@ -48,7 +42,7 @@ impl ScenePass {
         let uniforms = ["wall uniforms", "ground uniforms"].map(|label| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
-                size: size_of::<Uniforms>() as u64,
+                size: size_of::<SceneUniforms>() as u64,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
@@ -149,30 +143,19 @@ impl ScenePass {
         self.mesh_revision = scene.world.revision;
     }
 
-    pub fn update_uniforms(&self, queue: &wgpu::Queue, scene: &Scene, aspect: f32) {
-        let settings = &scene.settings;
-        for (index, (model, color)) in [
-            (Mat4::IDENTITY, settings.object_color),
-            (Mat4::IDENTITY, [0.3, 0.36, 0.42]),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            queue.write_buffer(
-                &self.uniforms[index],
-                0,
-                bytemuck::bytes_of(&Uniforms {
-                    view_projection: scene.view_projection(aspect).to_cols_array_2d(),
-                    model: model.to_cols_array_2d(),
-                    color: [color[0], color[1], color[2], 1.0],
-                    light: [
-                        settings.light_direction[0],
-                        settings.light_direction[1],
-                        settings.light_direction[2],
-                        settings.light_intensity,
-                    ],
-                }),
-            );
+    pub fn update_uniforms(
+        &self,
+        queue: &wgpu::Queue,
+        scene: &Scene,
+        settings: &Settings,
+        aspect: f32,
+    ) {
+        let view_projection = scene.view_projection(aspect);
+        let colors = [settings.look.wall_color, settings.look.floor_color];
+        for (buffer, color) in self.uniforms.iter().zip(colors) {
+            let uniforms =
+                SceneUniforms::new(view_projection, Mat4::IDENTITY, color, &settings.lighting);
+            queue.write_buffer(buffer, 0, bytemuck::bytes_of(&uniforms));
         }
     }
 

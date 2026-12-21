@@ -466,6 +466,7 @@ dependencies = [
  "egui-wgpu",
  "egui-winit",
  "glam",
+ "naga",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

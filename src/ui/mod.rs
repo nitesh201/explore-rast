@@ -4,7 +4,7 @@ mod panels;
 
 use winit::window::Window;
 
-use crate::scene::Scene;
+use crate::{scene::Scene, settings::Settings};
 use editor::Editor;
 
 /// One frame of UI, ready for the renderer to upload and draw.
@@ -44,6 +44,7 @@ impl DebugUi {
         &mut self,
         window: &Window,
         scene: &mut Scene,
+        settings: &mut Settings,
         dt: f32,
         resolution: [u32; 2],
         adapter: &str,
@@ -59,8 +60,11 @@ impl DebugUi {
                 .vscroll(true)
                 .show(root.ctx(), |ui| {
                     self.editor.show(ui, scene);
-                    ui.collapsing("Lighting & diagnostics", |ui| {
-                        panels::lighting(ui, &mut scene.settings);
+                    ui.collapsing("Lighting", |ui| {
+                        panels::lighting(ui, &mut settings.lighting)
+                    });
+                    ui.collapsing("Colors", |ui| panels::look(ui, &mut settings.look));
+                    ui.collapsing("Diagnostics", |ui| {
                         panels::diagnostics(ui, self.frame_seconds, resolution, adapter);
                     });
                 });

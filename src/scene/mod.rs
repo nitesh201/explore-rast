@@ -9,27 +9,8 @@ use crate::world::World;
 use camera::{Camera, projection};
 use glam::{Mat4, Vec2, Vec3};
 
-pub struct RenderSettings {
-    pub object_color: [f32; 3],
-    pub light_direction: [f32; 3],
-    pub light_intensity: f32,
-    pub background: [f32; 3],
-}
-
-impl Default for RenderSettings {
-    fn default() -> Self {
-        Self {
-            object_color: [0.85, 0.35, 0.16],
-            light_direction: [0.5, 1.0, 0.3],
-            light_intensity: 1.0,
-            background: [0.035, 0.05, 0.08],
-        }
-    }
-}
-
 pub struct Scene {
     pub camera: Camera,
-    pub settings: RenderSettings,
     pub world: World,
     pub playing: bool,
     pub position: Vec2,
@@ -44,7 +25,6 @@ impl Default for Scene {
         let position = world.spawn;
         Self {
             camera: Camera::default(),
-            settings: RenderSettings::default(),
             world,
             playing: false,
             position,

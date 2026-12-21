@@ -17,6 +17,7 @@ use crate::{
     input::{Input, UiCapture},
     render::Renderer,
     scene::Scene,
+    settings::Settings,
     ui::DebugUi,
 };
 
@@ -32,11 +33,15 @@ fn status(message: &str) {
 }
 
 pub fn fail(message: &str) {
-    FAILED.set(true);
+    // Later GPU errors are usually knock-on effects ("invalid due to a previous error"),
+    // so the status keeps the first one; the console still logs them all.
+    let first = !FAILED.replace(true);
     web_sys::console::error_1(&message.into());
-    status(&format!(
-        "{message}\nSee the browser console for details. Reload to retry."
-    ));
+    if first {
+        status(&format!(
+            "{message}\nSee the browser console for details. Reload to retry."
+        ));
+    }
 }
 
 enum UserEvent {
@@ -47,6 +52,7 @@ struct Running {
     renderer: Renderer,
     ui: DebugUi,
     scene: Scene,
+    settings: Settings,
     last_frame: Instant,
 }
 
@@ -148,6 +154,7 @@ impl ApplicationHandler<UserEvent> for App {
                     renderer,
                     ui,
                     scene: Scene::default(),
+                    settings: Settings::default(),
                     last_frame: Instant::now(),
                 });
                 if !FAILED.get() {
@@ -193,6 +200,7 @@ impl ApplicationHandler<UserEvent> for App {
                 let output = running.ui.prepare(
                     window,
                     &mut running.scene,
+                    &mut running.settings,
                     dt,
                     [
                         running.renderer.config.width,
@@ -206,7 +214,11 @@ impl ApplicationHandler<UserEvent> for App {
                 // Limit movement jumps when returning from a background tab.
                 running.scene.update(dt.min(0.1));
                 let ui_frame = running.ui.finish(window, output);
-                if let Err(error) = running.renderer.render(window, &running.scene, ui_frame) {
+                if let Err(error) =
+                    running
+                        .renderer
+                        .render(window, &running.scene, &running.settings, ui_frame)
+                {
                     fail(&error);
                 }
                 if !FAILED.get() {
