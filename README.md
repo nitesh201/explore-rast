@@ -5,6 +5,9 @@ It owns GPU initialization and frame submission, with egui overlaid for debuggin
 The scene is a seeded dungeon with a tile editor, an orbit camera for inspection,
 and a first-person walkthrough with wall collision.
 
+The latest `main` runs at **https://nitesh201.github.io/explore-rast/** (Chrome
+with WebGPU). See [Deployment](#deployment).
+
 ## Setup
 
 Install [rustup](https://rustup.rs/) and Python 3 on the development machine.
@@ -219,6 +222,19 @@ for GPU errors.
 Also verify a WebGPU-disabled browser shows a useful message instead of a blank
 page. The presence of Chrome alone does not guarantee an available GPU adapter;
 check hardware acceleration and `chrome://gpu` if startup fails.
+
+## Deployment
+
+`.github/workflows/ci.yml` runs the checks above, except `scripts/smoke.sh`,
+on every pull request and push to `main`, then runs
+`trunk build --release --public-url /explore-rast/`. Pushes to `main` publish
+`dist/` to GitHub Pages at https://nitesh201.github.io/explore-rast/, which is
+HTTPS, so WebGPU works there without the SSH tunnel. Query parameters and
+**Link to this setup** work on that URL too. A deploy takes a few minutes, so
+keep the local build and tunnel for day-to-day iteration. The CI runners have
+no GPU: run `scripts/smoke.sh` on the Mac before merging shader changes.
+
+One-time repository setting: **Settings → Pages → Source: GitHub Actions**.
 
 ## Boundaries
 
