@@ -71,6 +71,12 @@ impl DebugUi {
                         }
                         ui.small("puts it in the address bar");
                     });
+                    ui.horizontal(|ui| {
+                        if ui.button("Reset settings").clicked() {
+                            *settings = Settings::default();
+                        }
+                        ui.small("every panel below; keeps the layout and edits");
+                    });
                     ui.collapsing("Lighting", |ui| {
                         panels::lighting(ui, &mut settings.lighting)
                     });
@@ -80,6 +86,9 @@ impl DebugUi {
                     });
                     ui.collapsing("Line art", |ui| {
                         panels::line_art(ui, &mut settings.line_art);
+                    });
+                    ui.collapsing("Stroke style", |ui| {
+                        panels::stroke_style(ui, &mut settings.stroke_style);
                     });
                     ui.collapsing("Debug views", |ui| panels::debug(ui, &mut settings.debug));
                     ui.collapsing("Diagnostics", |ui| {

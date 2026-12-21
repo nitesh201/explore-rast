@@ -1,15 +1,18 @@
 // Screen-space passes after the scene, each a full-screen triangle:
-//   fs_blur      depth -> linear depth, plus normals; Gaussian-smoothed     (Canny step 1)
-//   fs_canny     gradient, non-maximum suppression, thresholds; once for
-//                depth and once for normals                                 (Canny steps 2-4)
-//   fs_composite hysteresis per source, then lines over the shaded scene    (Canny step 5)
+//   fs_blur       depth -> linear depth, plus normals; Gaussian-smoothed    (Canny step 1)
+//   fs_canny      gradient, non-maximum suppression, thresholds; once for
+//                 depth and once for normals; also the edge tangent         (Canny steps 2-4)
+//   fs_hysteresis keeps weak edges touching strong ones, per source          (Canny step 5)
+//   fs_composite  styled screen lines over the shaded scene, or a debug view
 // Every pass reads with textureLoad at its own pixel, so all targets share one size.
 
 // Mirrors render::uniforms::PostUniforms (a test checks the layout).
 struct PostUniforms {
     depth_range: vec4<f32>, // x = near, y = far
     thresholds: vec4<f32>,  // x, y = depth low, high · z, w = normal low, high
-    flags: vec4<u32>,       // x = depth lines on (1) · y = normal lines on (1) · w = view
+    flags: vec4<u32>,       // x = depth lines on · y = normal lines on · w = view
+    search: vec4<u32>,      // x = pixels searched around each pixel for a line
+    style: LineStyle,
 };
 @group(0) @binding(0) var<uniform> post: PostUniforms;
 // Distinct bindings per texture (render::post::Target::binding); each pass's layout
@@ -17,11 +20,13 @@ struct PostUniforms {
 @group(0) @binding(1) var scene_depth: texture_depth_2d;
 @group(0) @binding(2) var linear_depth: texture_2d<f32>;
 @group(0) @binding(3) var scene_color: texture_2d<f32>;
-// Edge classes per source: r = depth, g = normals.
+// Edge classes per source (r = depth, g = normals) and the edge tangent (ba).
 @group(0) @binding(4) var edge_classes: texture_2d<f32>;
 // World-space normal in xyz; w = 1 on geometry, 0 on background.
 @group(0) @binding(5) var scene_normals: texture_2d<f32>;
 @group(0) @binding(6) var smooth_normals: texture_2d<f32>;
+// Kept lines per source (r = depth, g = normals; 0 or 1) and the edge tangent (ba).
+@group(0) @binding(7) var kept_lines: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
 // Edge classes written by fs_canny (Rg8Unorm).
@@ -89,6 +94,12 @@ fn step_along(direction: f32) -> vec2<i32> {
     return steps[sector];
 }
 
+// An edge class (`kind`: 0, WEAK, or STRONG) and the gradient direction in radians.
+struct Edge {
+    kind: f32,
+    direction: f32,
+};
+
 fn classify(m: f32, ahead: f32, behind: f32, low: f32, high: f32) -> f32 {
     if m < low || m < ahead || m <= behind {
         return 0.0;
@@ -123,20 +134,22 @@ fn depth_magnitude(p: vec2<i32>) -> f32 {
     return length(depth_gradient(p)) / max(depth_at(p), 1e-4);
 }
 
-fn depth_edge(p: vec2<i32>) -> f32 {
+fn depth_edge(p: vec2<i32>) -> Edge {
     let g = depth_gradient(p);
     let m = length(g) / max(depth_at(p), 1e-4);
+    let direction = atan2(g.y, g.x);
     if m < post.thresholds.x {
-        return 0.0; // Skip the neighbour work for most pixels.
+        return Edge(0.0, direction); // Skip the neighbour work for most pixels.
     }
-    let step = step_along(atan2(g.y, g.x));
-    return classify(
+    let step = step_along(direction);
+    let kind = classify(
         m,
         depth_magnitude(p + step),
         depth_magnitude(p - step),
         post.thresholds.x,
         post.thresholds.y,
     );
+    return Edge(kind, direction);
 }
 
 // --- Normals -------------------------------------------------------------------------
@@ -171,55 +184,194 @@ fn normal_gradient(p: vec2<i32>) -> Gradient {
     return Gradient(sqrt(lambda), 0.5 * atan2(2.0 * jxy, jxx - jyy));
 }
 
-fn normal_edge(p: vec2<i32>) -> f32 {
+fn normal_edge(p: vec2<i32>) -> Edge {
     let g = normal_gradient(p);
     if g.magnitude < post.thresholds.z {
-        return 0.0;
+        return Edge(0.0, g.direction);
     }
     let step = step_along(g.direction);
-    return classify(
+    let kind = classify(
         g.magnitude,
         normal_gradient(p + step).magnitude,
         normal_gradient(p - step).magnitude,
         post.thresholds.z,
         post.thresholds.w,
     );
+    return Edge(kind, g.direction);
 }
 
+// Unit direction along an edge, across the gradient. Its sign is arbitrary (normal
+// gradients are only defined up to sign), so it is made to point right (x >= 0), which
+// keeps dash patterns aligned between neighbouring pixels except near vertical lines.
+fn edge_tangent(direction: f32) -> vec2<f32> {
+    let t = vec2(-sin(direction), cos(direction));
+    return select(t, -t, t.x < 0.0 || (t.x == 0.0 && t.y < 0.0));
+}
+
+// rg = class per source (depth, normals) · ba = tangent of the depth edge if there is
+// one, else of the normal edge.
 @fragment
-fn fs_canny(@builtin(position) frag: vec4<f32>) -> @location(0) vec2<f32> {
+fn fs_canny(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let p = vec2<i32>(frag.xy);
-    var edges = vec2(0.0);
+    var depth = Edge(0.0, 0.0);
+    var normal = Edge(0.0, 0.0);
     if post.flags.x == 1u {
-        edges.x = depth_edge(p);
+        depth = depth_edge(p);
     }
     if post.flags.y == 1u {
-        edges.y = normal_edge(p);
+        normal = normal_edge(p);
     }
-    return edges;
+    let direction = select(normal.direction, depth.direction, depth.kind > 0.0);
+    return vec4(depth.kind, normal.kind, edge_tangent(direction));
 }
 
-// --- Composite -----------------------------------------------------------------------
+// --- Hysteresis -----------------------------------------------------------------------
 
-fn edges_at(p: vec2<i32>) -> vec2<f32> {
-    return textureLoad(edge_classes, clamp_to(p, textureDimensions(edge_classes)), 0).rg;
+fn edges_at(p: vec2<i32>) -> vec4<f32> {
+    return textureLoad(edge_classes, clamp_to(p, textureDimensions(edge_classes)), 0);
 }
 
 // Step 5: hysteresis, per source. Strong edges stay; weak ones stay only when touching a
 // strong one. A single pass, so weak chains propagate one pixel from a strong edge, not
 // along their full length; iterating would need ping-pong passes.
-fn lines_at(p: vec2<i32>) -> vec2<bool> {
+// rg = kept per source (0 or 1) · ba = the edge tangent, passed through.
+@fragment
+fn fs_hysteresis(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(frag.xy);
     let e = edges_at(p);
-    var strong_near = e > vec2(0.75);
-    let weak = (e > vec2(0.25)) & !strong_near;
+    var strong_near = e.rg > vec2(0.75);
+    let weak = (e.rg > vec2(0.25)) & !strong_near;
     if any(weak) {
         for (var y = -1; y <= 1; y++) {
             for (var x = -1; x <= 1; x++) {
-                strong_near |= edges_at(p + vec2(x, y)) > vec2(0.75);
+                strong_near |= edges_at(p + vec2(x, y)).rg > vec2(0.75);
             }
         }
     }
-    return (e > vec2(0.75)) | (weak & strong_near);
+    let kept = (e.rg > vec2(0.75)) | (weak & strong_near);
+    return vec4(select(vec2(0.0), vec2(1.0), kept), e.ba);
+}
+
+// --- Line style -----------------------------------------------------------------------
+
+// Mirrors render::uniforms::LineStyle (a test checks the layout).
+struct LineStyle {
+    shape: vec4<f32>,  // x = width (px) · y = crease weight · z = calligraphy · w = nib angle
+    dash: vec4<f32>,   // x = dash (px, 0 = solid) · y = gap (px) · z = jitter
+    wobble: vec4<f32>, // x = amplitude (px) · y = wavelength (px) · z = noise mix · w = seed
+    color: vec4<f32>,  // linear RGB
+};
+
+const TAU: f32 = 6.28318531;
+
+// PCG hash: well mixed, and integer-only, so it is the same on every GPU.
+fn hash(n: u32) -> u32 {
+    let state = n * 747796405u + 2891336453u;
+    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+// Uniform in [0, 1) for an integer lattice point.
+fn hash_unit(n: i32, salt: u32) -> f32 {
+    return f32(hash(bitcast<u32>(n) ^ hash(salt)) >> 8u) / 16777216.0;
+}
+
+fn hash_unit2(p: vec2<i32>, salt: u32) -> f32 {
+    return hash_unit(p.x, hash(bitcast<u32>(p.y) ^ salt));
+}
+
+// Smooth value noise in [-1, 1].
+fn noise2(p: vec2<f32>, salt: u32) -> f32 {
+    let i = vec2<i32>(floor(p));
+    let f = fract(p);
+    let t = f * f * (3.0 - 2.0 * f);
+    let bottom = mix(hash_unit2(i, salt), hash_unit2(i + vec2(1, 0), salt), t.x);
+    let top = mix(hash_unit2(i + vec2(0, 1), salt), hash_unit2(i + vec2(1, 1), salt), t.x);
+    return mix(bottom, top, t.y) * 2.0 - 1.0;
+}
+
+fn seed_salt(style: LineStyle) -> u32 {
+    return u32(style.wobble.w);
+}
+
+// Width multiplier for a line running along `tangent` (unit, screen pixels, y down):
+// lines along the nib are thinnest, as with a broad pen.
+fn nib_factor(style: LineStyle, tangent: vec2<f32>) -> f32 {
+    let nib = vec2(cos(style.shape.w), -sin(style.shape.w));
+    let across = abs(tangent.x * nib.y - tangent.y * nib.x);
+    return mix(1.0, 0.15 + 0.85 * across, style.shape.z);
+}
+
+// Whether arc length `s` (px) falls in a dash. `phase` (in periods) shifts the pattern;
+// jitter shortens each dash by a random amount.
+fn dash_on(style: LineStyle, s: f32, phase: f32) -> bool {
+    let dash = style.dash.x;
+    if dash <= 0.0 {
+        return true;
+    }
+    let period = dash + style.dash.y;
+    let u = s / period + phase;
+    let index = i32(floor(u));
+    let length = dash * (1.0 - style.dash.z * hash_unit(index, seed_salt(style) + 5u));
+    return fract(u) * period < length;
+}
+
+// Antialiased coverage of a pixel `distance` px from a line of `width` px.
+fn line_coverage(distance: f32, width: f32) -> f32 {
+    return 1.0 - smoothstep(width * 0.5 - 0.5, width * 0.5 + 0.5, distance);
+}
+
+// --- Composite -----------------------------------------------------------------------
+
+fn lines_at(p: vec2<i32>) -> vec4<f32> {
+    return textureLoad(kept_lines, clamp_to(p, textureDimensions(kept_lines)), 0);
+}
+
+// Sideways displacement (px) applied before looking for lines, so lines wave: rows are
+// displaced vertically by their x and columns horizontally by their y.
+fn screen_wobble(q: vec2<f32>) -> vec2<f32> {
+    let style = post.style;
+    let amplitude = style.wobble.x;
+    if amplitude <= 0.0 {
+        return vec2(0.0);
+    }
+    let x = q / style.wobble.y;
+    let sine = vec2(sin(TAU * x.y), sin(TAU * x.x + 1.7));
+    let salt = seed_salt(style);
+    let noise = vec2(noise2(x * 2.0, salt + 31u), noise2(x * 2.0, salt + 67u));
+    return amplitude * mix(sine, noise, style.wobble.z);
+}
+
+// Coverage of pixel `p` by styled screen lines: the most any kept line pixel within the
+// search radius gives it. Each line pixel draws a disc as wide as its line, so width,
+// nib angle, and source weight are per line pixel. Dashes use the position along the
+// line pixel's tangent as arc length, which is only coherent along straight edges.
+fn screen_lines(p: vec2<i32>) -> f32 {
+    let style = post.style;
+    let center = vec2<f32>(p) + 0.5;
+    let q = center + screen_wobble(center);
+    let origin = vec2<i32>(floor(q));
+    let radius = i32(post.search.x);
+    var coverage = 0.0;
+    for (var y = -radius; y <= radius; y++) {
+        for (var x = -radius; x <= radius; x++) {
+            let at = origin + vec2(x, y);
+            let line = lines_at(at);
+            if !any(line.rg > vec2(0.5)) {
+                continue;
+            }
+            let tangent = line.ba;
+            // Depth lines are silhouettes; normal lines alone are creases.
+            let weight = select(style.shape.y, 1.0, line.r > 0.5);
+            let width = style.shape.x * weight * nib_factor(style, tangent);
+            var c = line_coverage(distance(q, vec2<f32>(at) + 0.5), width);
+            if !dash_on(style, dot(q, tangent), 0.0) {
+                c = 0.0;
+            }
+            coverage = max(coverage, c);
+        }
+    }
+    return coverage;
 }
 
 @fragment
@@ -228,9 +380,9 @@ fn fs_composite(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let view = post.flags.w;
     if view == VIEW_EDGES {
         // Depth lines red, normal lines cyan (both: white); dropped weak edges gray.
-        let lines = lines_at(p);
-        let dropped = any(edges_at(p) > vec2(0.25)) && !any(lines);
-        let color = vec3(select(0.0, 1.0, lines.x), vec2(select(0.0, 1.0, lines.y)));
+        let kept = lines_at(p).rg > vec2(0.5);
+        let dropped = any(edges_at(p).rg > vec2(0.25)) && !any(kept);
+        let color = vec3(select(0.0, 1.0, kept.x), vec2(select(0.0, 1.0, kept.y)));
         return vec4(select(color, vec3(0.3), dropped), 1.0);
     }
     if view == VIEW_DEPTH {
@@ -243,9 +395,6 @@ fn fs_composite(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         let normal = textureLoad(smooth_normals, p, 0);
         return vec4(select(vec3(0.0), normal.xyz * 0.5 + 0.5, normal.w > 0.5), 1.0);
     }
-    var color = textureLoad(scene_color, p, 0).rgb;
-    if any(lines_at(p)) {
-        color = vec3(0.0);
-    }
-    return vec4(color, 1.0);
+    let color = textureLoad(scene_color, p, 0).rgb;
+    return vec4(mix(color, post.style.color.rgb, screen_lines(p)), 1.0);
 }

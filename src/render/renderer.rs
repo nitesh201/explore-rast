@@ -21,6 +21,8 @@ pub struct Renderer {
     post: PostProcess,
     ui_painter: egui_wgpu::Renderer,
     size: PhysicalSize<u32>,
+    /// Frames drawn; re-seeds stroke noise when the style boils.
+    frame: u32,
 }
 
 impl Renderer {
@@ -79,6 +81,7 @@ impl Renderer {
             post,
             ui_painter,
             size,
+            frame: 0,
         })
     }
 
@@ -164,7 +167,8 @@ impl Renderer {
         let aspect = self.config.width as f32 / self.config.height as f32;
         self.scene_pass
             .update_uniforms(&self.queue, scene, settings, aspect);
-        self.post.update(&self.queue, settings);
+        self.frame = self.frame.wrapping_add(1);
+        self.post.update(&self.queue, settings, self.frame);
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [self.config.width, self.config.height],
             pixels_per_point,

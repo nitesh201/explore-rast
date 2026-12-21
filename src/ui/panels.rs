@@ -1,5 +1,7 @@
 //! One function per settings group (see `settings`); each draws that group's widgets.
-use crate::settings::{Debug, EdgeSettings, Lighting, LineArt, Look, Shading, Stylization, View};
+use crate::settings::{
+    Debug, EdgeSettings, Lighting, LineArt, Look, Shading, StrokeStyle, Stylization, View,
+};
 
 pub fn lighting(ui: &mut egui::Ui, lighting: &mut Lighting) {
     ui.label("Direction toward light");
@@ -43,7 +45,7 @@ pub fn stylization(ui: &mut egui::Ui, stylization: &mut Stylization) {
 }
 
 pub fn line_art(ui: &mut egui::Ui, line_art: &mut LineArt) {
-    ui.small("Canny edge detection, drawn over the scene in black");
+    ui.small("Canny edge detection on the rendered image; see Stroke style");
     edge_controls(
         ui,
         &mut line_art.depth,
@@ -56,6 +58,48 @@ pub fn line_art(ui: &mut egui::Ui, line_art: &mut LineArt) {
         "Normals: creases",
         "Δ normal per pixel",
     );
+}
+
+pub fn stroke_style(ui: &mut egui::Ui, style: &mut StrokeStyle) {
+    ui.small("How lines are drawn; every effect is off at 0");
+    ui.horizontal(|ui| {
+        ui.color_edit_button_rgb(&mut style.color);
+        ui.label("Color (linear RGB)");
+    });
+    ui.add(egui::Slider::new(&mut style.width, 0.5..=16.0).text("Width (px)"));
+    ui.add(egui::Slider::new(&mut style.crease_weight, 0.0..=2.0).text("Crease weight"));
+    if style.max_width() > 15.0 {
+        ui.small("Lines are capped at 15 px wide");
+    }
+    ui.label("Calligraphy");
+    ui.add(egui::Slider::new(&mut style.calligraphy, 0.0..=1.0).text("Amount"));
+    ui.add_enabled(
+        style.calligraphy > 0.0,
+        egui::Slider::new(&mut style.nib_angle, -90.0..=90.0).text("Nib angle (°)"),
+    );
+    ui.label("Dashes");
+    ui.add(egui::Slider::new(&mut style.dash, 0.0..=40.0).text("Dash (px, 0 = solid)"));
+    ui.add_enabled_ui(style.dash > 0.0, |ui| {
+        ui.add(egui::Slider::new(&mut style.gap, 0.0..=40.0).text("Gap (px)"));
+        ui.add(egui::Slider::new(&mut style.dash_jitter, 0.0..=1.0).text("Jitter"));
+    });
+    if style.dash > 0.0 {
+        ui.small("Dashes stay aligned along straight edges only");
+    }
+    ui.label("Wobble");
+    ui.add(egui::Slider::new(&mut style.wobble, 0.0..=8.0).text("Amplitude (px)"));
+    ui.add_enabled_ui(style.wobble > 0.0, |ui| {
+        ui.add(
+            egui::Slider::new(&mut style.wavelength, 4.0..=200.0)
+                .logarithmic(true)
+                .text("Wavelength (px)"),
+        );
+        ui.add(egui::Slider::new(&mut style.wobble_noise, 0.0..=1.0).text("Sine → noise"));
+    });
+    ui.add(egui::Slider::new(&mut style.boil, 0..=30).text("Boil (frames, 0 = off)"));
+    if ui.button("Plain lines").clicked() {
+        *style = StrokeStyle::default();
+    }
 }
 
 /// Toggle and low/high hysteresis thresholds for one Canny detector.
