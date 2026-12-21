@@ -8,17 +8,22 @@ use props::Prop;
 pub const SIZE: usize = 40;
 pub const PLAYER_RADIUS: f32 = 0.22;
 
-/// A small deterministic PRNG (LCG) for reproducible layouts.
-struct Rng(u64);
+/// A small deterministic PRNG (LCG) for reproducible layouts, shared with the
+/// procedural stages.
+pub(crate) struct Rng(pub(crate) u64);
 
 impl Rng {
-    fn below(&mut self, limit: usize) -> usize {
+    pub(crate) fn below(&mut self, limit: usize) -> usize {
         self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1);
         ((self.0 >> 32) as usize) % limit
     }
 
-    fn range(&mut self, min: f32, max: f32) -> f32 {
+    pub(crate) fn range(&mut self, min: f32, max: f32) -> f32 {
         min + (max - min) * self.below(1 << 16) as f32 / (1 << 16) as f32
+    }
+
+    pub(crate) fn chance(&mut self, p: f32) -> bool {
+        self.range(0.0, 1.0) < p
     }
 }
 

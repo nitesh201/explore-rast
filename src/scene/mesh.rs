@@ -381,13 +381,120 @@ impl Curved {
     ) {
         let [nu, nv] = self.steps();
         let steps = if fine { [nu, nv] } else { [nu / 2, nv / 2] };
-        let place = Mat4::from_translation(Vec3::new(position.x, 0.0, position.y))
+        let base = Vec3::new(position.x, 0.0, position.y);
+        self.append_at(vertices, indices, base, yaw, radius, color, steps);
+    }
+
+    /// Like `append`, but standing on `base` (any height) with an explicit grid size,
+    /// for procedural stages that need ground-following or very coarse shapes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn append_at(
+        self,
+        vertices: &mut Vec<Vertex>,
+        indices: &mut Vec<u32>,
+        base: Vec3,
+        yaw: f32,
+        radius: f32,
+        color: [f32; 3],
+        steps: [u32; 2],
+    ) {
+        let place = Mat4::from_translation(base)
             * Mat4::from_rotation_y(yaw)
             * Mat4::from_scale(Vec3::splat(radius))
             * self.fit(steps);
         surface(vertices, indices, color, steps, place, |u, v| {
             self.point(u, v)
         });
+    }
+}
+
+/// Appends a closed, axis-aligned box from `min` to `max` with flat faces.
+pub fn box_mesh(
+    vertices: &mut Vec<Vertex>,
+    indices: &mut Vec<u32>,
+    min: Vec3,
+    max: Vec3,
+    color: [f32; 3],
+) {
+    let (center, half) = ((min + max) * 0.5, (max - min) * 0.5);
+    for (normal, corners) in &CUBE_FACES {
+        let base = vertices.len() as u32;
+        vertices.extend(corners.map(|p| Vertex {
+            position: (center + Vec3::from(p) * half).to_array(),
+            normal: *normal,
+            color,
+        }));
+        indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+}
+
+/// Appends a closed, tapered tube from `start` (radius `r0`) to `end` (radius `r1`)
+/// with flat end caps. `r1 = 0` makes a cone, which has no top cap.
+#[allow(clippy::too_many_arguments)]
+pub fn tube(
+    vertices: &mut Vec<Vertex>,
+    indices: &mut Vec<u32>,
+    start: Vec3,
+    end: Vec3,
+    r0: f32,
+    r1: f32,
+    slices: usize,
+    color: [f32; 3],
+) {
+    let axis = end - start;
+    let length = axis.length();
+    let up = axis / length;
+    // (e1, e2, up) is arranged like (x, z, y) in the props' rings, so their winding
+    // applies: e1 × e2 = -up.
+    let e1 = up.any_orthonormal_vector();
+    let e2 = e1.cross(up);
+    let radial: Vec<Vec3> = (0..slices)
+        .map(|i| {
+            let theta = i as f32 / slices as f32 * TAU;
+            e1 * theta.cos() + e2 * theta.sin()
+        })
+        .collect();
+    let ring = |i: usize, center: Vec3, r: f32| center + radial[i % slices] * r;
+    let push = |vertices: &mut Vec<Vertex>, position: Vec3, normal: Vec3| {
+        vertices.push(Vertex {
+            position: position.to_array(),
+            normal: normal.to_array(),
+            color,
+        });
+        vertices.len() as u32 - 1
+    };
+    // Side: two rings with slanted normals; the top ring collapses for a cone.
+    let side = vertices.len() as u32;
+    for (center, r) in [(start, r0), (end, r1)] {
+        for i in 0..=slices {
+            let normal = (radial[i % slices] * length + up * (r0 - r1)).normalize();
+            push(vertices, ring(i, center, r), normal);
+        }
+    }
+    let (lo, hi) = (side, side + slices as u32 + 1);
+    for i in 0..slices as u32 {
+        let (lo0, lo1, hi0, hi1) = (lo + i, lo + i + 1, hi + i, hi + i + 1);
+        if r1 > 0.0 {
+            indices.extend([lo0, hi0, hi1, lo0, hi1, lo1]);
+        } else {
+            // A cone's `lo0, hi0, hi1` would have zero area.
+            indices.extend([lo0, hi1, lo1]);
+        }
+    }
+    // Caps: a center and a ring at the same positions as the side's rings.
+    let mut cap = |vertices: &mut Vec<Vertex>, center: Vec3, r: f32, normal: Vec3, top: bool| {
+        let c = push(vertices, center, normal);
+        for i in 0..slices {
+            push(vertices, ring(i, center, r), normal);
+        }
+        for i in 0..slices as u32 {
+            let (a, b) = (c + 1 + i, c + 1 + (i + 1) % slices as u32);
+            indices.extend(if top { [c, b, a] } else { [c, a, b] });
+        }
+    };
+    cap(vertices, start, r0, -up, false);
+    if r1 > 0.0 {
+        cap(vertices, end, r1, up, true);
     }
 }
 
@@ -446,7 +553,7 @@ pub fn gallery() -> Geometry {
 /// by central differences, so `f` must make that point outward; where it vanishes
 /// (poles) they are taken just inside the grid. Seams and poles repeat vertices
 /// as exact copies, so the surface is closed and shades without visible seams.
-fn surface(
+pub(super) fn surface(
     vertices: &mut Vec<Vertex>,
     indices: &mut Vec<u32>,
     color: [f32; 3],
@@ -522,7 +629,7 @@ fn surface(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::collections::HashMap;
 
     use super::*;
@@ -549,7 +656,7 @@ mod tests {
 
     /// Front faces (counter-clockwise) agree with every corner's normal, which also
     /// covers smooth-shaded shapes.
-    fn assert_faces_point_outward(vertices: &[Vertex], indices: &[u32]) {
+    pub(in crate::scene) fn assert_faces_point_outward(vertices: &[Vertex], indices: &[u32]) {
         for face in indices.chunks_exact(3) {
             let a = Vec3::from(vertices[face[0] as usize].position);
             let b = Vec3::from(vertices[face[1] as usize].position);
@@ -640,10 +747,55 @@ mod tests {
         }
     }
 
+    #[test]
+    fn tubes_and_cones_are_closed_and_outward() {
+        let cases = [
+            (Vec3::ZERO, Vec3::Y * 2.0, 0.3, 0.2),
+            (
+                Vec3::new(1.0, 0.5, -2.0),
+                Vec3::new(1.8, 1.6, -1.1),
+                0.2,
+                0.1,
+            ),
+            (
+                Vec3::new(0.0, 1.0, 0.0),
+                Vec3::new(-1.0, 0.2, 0.3),
+                0.1,
+                0.1,
+            ),
+            (Vec3::ZERO, Vec3::Y * 1.5, 0.8, 0.0),
+        ];
+        for (k, (start, end, r0, r1)) in cases.into_iter().enumerate() {
+            let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+            tube(&mut vertices, &mut indices, start, end, r0, r1, 8, WHITE);
+            assert_faces_point_outward(&vertices, &indices);
+            assert_closed_and_outward(&format!("tube {k}"), &vertices, &indices);
+        }
+    }
+
+    #[test]
+    fn boxes_face_outward() {
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        let (min, max) = (Vec3::new(-1.0, 0.0, 2.0), Vec3::new(0.5, 3.0, 2.5));
+        box_mesh(&mut vertices, &mut indices, min, max, WHITE);
+        assert_faces_point_outward(&vertices, &indices);
+        assert_closed_and_outward("box", &vertices, &indices);
+        let center = (min + max) * 0.5;
+        for v in &vertices {
+            let p = Vec3::from(v.position);
+            assert!(p.cmpge(min).all() && p.cmple(max).all());
+            assert!((p - center).dot(Vec3::from(v.normal)) > 0.0);
+        }
+    }
+
     /// Outward faces enclose a positive volume (divergence theorem). With seam and pole
     /// copies at identical positions, every edge (as a pair of positions) borders
     /// exactly two faces.
-    fn assert_closed_and_outward(name: &str, vertices: &[Vertex], indices: &[u32]) {
+    pub(in crate::scene) fn assert_closed_and_outward(
+        name: &str,
+        vertices: &[Vertex],
+        indices: &[u32],
+    ) {
         let volume: f32 = indices
             .chunks_exact(3)
             .map(|f| {

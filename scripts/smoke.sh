@@ -34,6 +34,8 @@ if ((${#cases[@]} == 0)); then
         styled='width=3&calligraphy=0.8&dash=12,6&wobble=2'
         gallery='stage=gallery'
         gallery-styled='stage=gallery&width=3&calligraphy=0.7&wobble=1.5'
+        terrain='stage=terrain' city='stage=city&seed=3' forest='stage=forest'
+        forest-styled='stage=forest&width=3&calligraphy=0.7&wobble=1.5'
     )
 fi
 

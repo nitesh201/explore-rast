@@ -3,9 +3,10 @@
 A small Rust/wgpu rendering testbed that runs in the browser through WebAssembly.
 It owns GPU initialization and frame submission, with egui overlaid for debugging.
 The scene is a seeded dungeon with a tile editor, an orbit camera for inspection,
-and a first-person walkthrough with wall collision; a second stage shows smooth
-curved shapes. Screen-space line art (Canny edges on depth and normals) is drawn
-in a configurable style: width, calligraphy, dashes, and wobble.
+and a first-person walkthrough with wall collision. Other stages show smooth
+curved shapes and seeded terrain, city, and forest scenes. Screen-space line art
+(Canny edges on depth and normals) is drawn in a configurable style: width,
+calligraphy, dashes, and wobble.
 
 The latest `main` runs at **https://nitesh201.github.io/explore-rast/** (Chrome
 with WebGPU). See [Deployment](#deployment).
@@ -50,8 +51,20 @@ they are in the URL (see [Configure a run](#configure-a-run)).
 
 - **Stage** switches between the **dungeon** and the **gallery**: a torus, a
   torus knot, a rounded box (superellipsoid), and a bumpy sphere on a floor,
-  for line art on curved silhouettes. The gallery can only be orbited; the
-  editing and walking controls below apply to the dungeon.
+  for line art on curved silhouettes. It also offers procedurally generated
+  scenes, each built from its own **Seed** (**Generate**, **Next seed**):
+  - **terrain**: hills, ridged mountains, terraced mesas, and rocks. It shows
+    grazing silhouettes, smooth slopes against sharp creases, and depth edges that
+    weaken with distance.
+  - **city**: a 5 × 5 street grid whose blocks split into lots with stepped towers,
+    ledges, cornices, rooftop tanks, and dashed road markings. It shows creases at
+    many scales and long parallel lines.
+  - **forest**: branching broadleaf trees and stacked-cone conifers on rolling
+    ground, with many thin, overlapping silhouettes.
+
+  These stages and the gallery can only be orbited, and the editing and walking
+  controls below apply to the dungeon. The procedural seed is separate from the
+  dungeon's, so reseeding a scene keeps dungeon edits.
 - **Generate** builds a reproducible 40 × 40 dungeon from the numeric seed.
   **Next seed** increments the seed and generates another layout. Fourteen
   rectangular rooms are connected by L-shaped corridors; rooms may overlap.
@@ -120,8 +133,8 @@ Query parameters set the starting state, e.g.
 
 | Parameter | Effect |
 | --- | --- |
-| `stage=dungeon\|gallery` | What is on stage (default dungeon); `mode=walk` is ignored in the gallery |
-| `seed=N` | Generate the dungeon from seed N (default 1) |
+| `stage=dungeon\|gallery\|terrain\|city\|forest` | What is on stage (default dungeon); `mode=walk` only works in the dungeon |
+| `seed=N` | Generate the dungeon and the procedural stages from seed N (default 1) |
 | `mode=edit\|walk` | Start editing (default) or walking from spawn |
 | `props=N`, `prop_seed=N` | Prop count (default 30) and the seed to scatter them from (default: `seed`) |
 | `light=x,y,z` | Direction toward the light |
@@ -152,7 +165,8 @@ edits are never encoded, since links regenerate from the seed.
 | `src/world/props.rs` | Prop types, placement rules, prop collision |
 | `src/scene/mod.rs` | Scene state: stage, world, edit/walk mode, player movement |
 | `src/scene/camera.rs` | Orbit camera, projection, clip planes |
-| `src/scene/mesh.rs` | CPU meshes: walls, floor, props, gallery shapes (`Geometry` with named index ranges) |
+| `src/scene/mesh.rs` | CPU meshes: walls, floor, props, gallery shapes, box and tube primitives (`Geometry` with named index ranges) |
+| `src/scene/procedural/` | Seeded terrain, city, and forest builders, the shared heightfield ground, and gradient noise |
 | `src/render/renderer.rs` | Device, canvas surface, resize, frame encoding and submission |
 | `src/render/scene_pass.rs` | Scene pipeline, mesh buffers, per-draw uniforms, draws (color + normals + depth) |
 | `src/render/post.rs` | Screen-space passes: `Target` (every offscreen texture) and the `PASSES` table |
@@ -232,7 +246,8 @@ scripts/smoke.sh
 
 Native unit tests cover repeatable and connected generation across 100 seeds,
 map boundaries and spawn protection, collision and wall sliding, movement speed
-and heading, mesh winding and closed gallery shapes, stage switching, camera
+and heading, mesh winding and closed gallery shapes, procedural stages (seed
+repeatability, bounds, winding, triangle budgets), stage switching, camera
 bounds, WebGPU projection conventions, URL parameter parsing, and WGSL: every
 shader must parse and validate, every uniform struct must match its WGSL counterpart's size and field offsets, the
 shading-mode and view constants must match their Rust enums, and the default
@@ -241,9 +256,9 @@ The WASM checks compile the actual application; native checks alone do not.
 
 `scripts/smoke.sh` builds, serves `dist/` on a free local port, and loads the
 app in headless Chrome with WebGPU for each case (default: one per mode and
-debug view, plus styled lines and the gallery). It waits for rendered frames,
-fails on startup messages or console errors, and saves screenshots to
-`target/smoke/`. This catches WGSL that naga accepts but Chrome's compiler
+debug view, plus styled lines, the gallery, and the procedural stages). It waits
+for rendered frames, fails on startup messages or console errors, and saves
+screenshots to `target/smoke/`. This catches WGSL that naga accepts but Chrome's compiler
 rejects. Pass `name='query'` arguments for other configurations,
 `--no-build` to reuse `dist/`, and set `CHROME` if Chrome is not in
 `/Applications`. It runs where Chrome and the GPU are (the Mac), and needs
@@ -256,7 +271,9 @@ wall sliding, Esc, and resetting to spawn. Check that typing a seed does not mov
 the player and that switching tabs clears held movement. Also verify orbit/zoom,
 lighting controls, UI input capture, resize, Retina scaling (including display
 changes), and a rebuild/refresh through the SSH tunnel. Switch stages and check
-that the gallery orbits around its shapes and that walking is unavailable there.
+that the gallery and the procedural stages orbit around their scenes, that walking
+is unavailable there, that Next seed changes each procedural stage, and
+that returning to the dungeon keeps its edits.
 Open DevTools and check for GPU errors.
 Also verify a WebGPU-disabled browser shows a useful message instead of a blank
 page. The presence of Chrome alone does not guarantee an available GPU adapter;
