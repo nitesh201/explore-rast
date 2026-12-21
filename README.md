@@ -73,10 +73,21 @@ they are in the URL (see [Configure a run](#configure-a-run)).
   surface color) or **cel** (the default), monochrome cel shading where diffuse
   light snaps to evenly spaced **Bands** (2–6), surface colors are ignored, and
   the background turns gray.
-  **Line art** draws black lines found by Canny edge detection on two
-  sources: depth jumps give silhouettes and normal changes give creases (wall
-  corners, cube edges). Each source has its own toggle and Low/High hysteresis
-  thresholds; lines are 1 pixel wide. **Debug views** swaps the final image
+  **Line art** finds lines by Canny edge detection on two sources: depth jumps
+  give silhouettes and normal changes give creases (wall corners, cube edges).
+  Each source has its own toggle and Low/High hysteresis thresholds.
+  **Stroke style** sets how they are drawn: color, **Width**, **Crease weight**
+  (width of normal-edge lines relative to depth-edge lines), **Calligraphy**
+  (width follows direction, as with a broad nib held at **Nib angle**; lines
+  along the nib are thinnest), **Dashes** (dash and gap lengths in pixels, with
+  random **Jitter** shortening dashes), **Wobble** (lines wave sideways:
+  amplitude, wavelength, and a blend from a regular sine to smooth noise), and
+  **Boil** (re-seeds the noise every N frames). Every effect is off at 0; the
+  defaults draw plain 1-pixel lines and **Plain lines** restores them. Each kept
+  edge pixel draws a disc as wide as its line, so lines are at most 15 pixels
+  wide. Lines are found per pixel, not traced as strokes: dashes follow the
+  edge's local direction and stay aligned only along straight edges, and
+  patterns stay put on screen as the camera moves. **Debug views** swaps the final image
   for the detected edges (red depth, cyan normals, white both, gray for weak
   edges that were dropped), the blurred depth, or the blurred normals, which
   helps when tuning thresholds.
@@ -107,6 +118,11 @@ Query parameters set the starting state, e.g.
 | `intensity=F`, `ambient=F` | Light intensity and ambient level |
 | `shading=lambert\|cel`, `bands=N` | Shading mode, and the cel band count (N ≥ 2) |
 | `depth_edges=off\|L,H`, `normal_edges=off\|L,H` | Turn a line-art source off, or set its Low/High thresholds (0 < L ≤ H) |
+| `width=PX`, `crease_weight=F` | Line width, and normal-edge width relative to depth edges |
+| `calligraphy=A[,DEG]` | Calligraphy amount (0–1), optionally the nib angle |
+| `dash=off\|DASH,GAP`, `jitter=F` | Dash and gap lengths in pixels; dash jitter (0–1) |
+| `wobble=PX[,WAVELENGTH[,NOISE]]` | Wobble amplitude, wavelength in pixels, sine-to-noise blend (0–1) |
+| `boil=N` | Re-seed noise every N frames (0 = still) |
 | `view=shaded\|edges\|depth\|normals` | Final image or a debug view |
 
 Unknown parameters and bad values are reported as console warnings and ignored.
@@ -120,7 +136,7 @@ edits are never encoded, since links regenerate from the seed.
 | `src/main.rs` | Browser entry point and panic reporting |
 | `src/app.rs` | Canvas/window lifecycle, async startup, event routing, frame order |
 | `src/input.rs` | Keys, Esc, orbit drags and zoom, Walk-mode mouse look and pointer capture |
-| `src/settings.rs` | Every runtime tunable, grouped (`Lighting`, `Look`, `Stylization`, `LineArt`, `Debug`), with defaults |
+| `src/settings.rs` | Every runtime tunable, grouped (`Lighting`, `Look`, `Stylization`, `LineArt`, `StrokeStyle`, `Debug`), with defaults |
 | `src/config.rs` | URL query parameters ↔ settings and start options |
 | `src/world/mod.rs` | Tile grid, seeded generation, editing rules, circle/wall collision |
 | `src/world/props.rs` | Prop types, placement rules, prop collision |
@@ -131,7 +147,7 @@ edits are never encoded, since links regenerate from the seed.
 | `src/render/scene_pass.rs` | Scene pipeline, mesh buffers, per-draw uniforms, draws (color + normals + depth) |
 | `src/render/post.rs` | Screen-space passes: `Target` (every offscreen texture) and the `PASSES` table |
 | `src/render/uniforms.rs` | CPU mirrors of WGSL uniform structs (tested against the WGSL) |
-| `src/shaders/` | WGSL; `scene.wgsl` transforms and lights (or cel-shades) the world; `post.wgsl` blur, Canny, composite |
+| `src/shaders/` | WGSL; `scene.wgsl` transforms and lights (or cel-shades) the world; `post.wgsl` blur, Canny, hysteresis, styled lines over the scene |
 | `src/ui/` | Debug window: `editor.rs` (modes, seed, map), `panels.rs` (one per settings group) |
 | `scripts/smoke.sh` | Headless-Chrome browser check (see Checks) |
 | `index.html` | Canvas, loading/error message, minimal browser shell |
@@ -207,13 +223,14 @@ Native unit tests cover repeatable and connected generation across 100 seeds,
 map boundaries and spawn protection, collision and wall sliding, movement speed
 and heading, mesh winding, camera bounds, WebGPU projection conventions, URL
 parameter parsing, and WGSL: every shader must parse and validate, and every
-uniform struct must match its WGSL counterpart's size and field offsets, and the
-shading-mode constants must match `Shading`.
+uniform struct must match its WGSL counterpart's size and field offsets, the
+shading-mode and view constants must match their Rust enums, and the default
+line style must draw plain lines.
 The WASM checks compile the actual application; native checks alone do not.
 
 `scripts/smoke.sh` builds, serves `dist/` on a free local port, and loads the
 app in headless Chrome with WebGPU for each case (default: one per mode and
-debug view). It waits for rendered frames, fails on startup messages or console
+debug view, plus styled lines). It waits for rendered frames, fails on startup messages or console
 errors, and saves screenshots to `target/smoke/`. This catches WGSL that naga accepts but Chrome's
 compiler rejects. Pass `name='query'` arguments for other configurations,
 `--no-build` to reuse `dist/`, and set `CHROME` if Chrome is not in

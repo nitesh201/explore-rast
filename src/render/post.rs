@@ -1,5 +1,5 @@
 //! Screen-space passes after the scene: Canny edge detection on depth and on normals,
-//! then a composite that draws the lines over the shaded image. See post.wgsl.
+//! then a composite that draws styled lines over the shaded image. See post.wgsl.
 //!
 //! Adding a pass: write its fragment entry point in post.wgsl, add any new texture as
 //! a `Target` (binding, format, label), and add a row to `PASSES`. Passes run in order.
@@ -16,21 +16,25 @@ pub enum Target {
     SceneDepth,
     LinearDepth,
     SmoothNormals,
-    /// Edge class per source: r = depth, g = normals (0, 0.5 weak, 1 strong).
+    /// Edge class per source: r = depth, g = normals (0, 0.5 weak, 1 strong); ba =
+    /// edge tangent.
     EdgeClasses,
+    /// Edges kept by hysteresis: r = depth, g = normals (0 or 1); ba = edge tangent.
+    KeptLines,
     /// The canvas; owned by the renderer, never read.
     Output,
 }
 
 impl Target {
     /// The targets this module allocates, in `PostProcess::views` order.
-    const OWNED: [Target; 6] = [
+    const OWNED: [Target; 7] = [
         Target::SceneColor,
         Target::SceneNormals,
         Target::SceneDepth,
         Target::LinearDepth,
         Target::SmoothNormals,
         Target::EdgeClasses,
+        Target::KeptLines,
     ];
 
     /// `@binding` in post.wgsl when read as a texture.
@@ -42,6 +46,7 @@ impl Target {
             Target::EdgeClasses => 4,
             Target::SceneNormals => 5,
             Target::SmoothNormals => 6,
+            Target::KeptLines => 7,
             Target::Output => unreachable!("the canvas is never read"),
         }
     }
@@ -49,10 +54,13 @@ impl Target {
     pub fn format(self) -> wgpu::TextureFormat {
         use wgpu::TextureFormat as F;
         match self {
-            Target::SceneColor | Target::SceneNormals | Target::SmoothNormals => F::Rgba16Float,
+            Target::SceneColor
+            | Target::SceneNormals
+            | Target::SmoothNormals
+            | Target::EdgeClasses
+            | Target::KeptLines => F::Rgba16Float,
             Target::SceneDepth => F::Depth24Plus,
             Target::LinearDepth => F::R32Float,
-            Target::EdgeClasses => F::Rg8Unorm,
             Target::Output => unreachable!("the canvas format comes from the surface"),
         }
     }
@@ -65,6 +73,7 @@ impl Target {
             Target::LinearDepth => "linear depth",
             Target::SmoothNormals => "smoothed normals",
             Target::EdgeClasses => "edge classes",
+            Target::KeptLines => "kept lines",
             Target::Output => "canvas",
         }
     }
@@ -84,7 +93,7 @@ struct PassDesc {
     outputs: &'static [Target],
 }
 
-const PASSES: [PassDesc; 3] = [
+const PASSES: [PassDesc; 4] = [
     // Canny step 1: linearize depth and smooth depth and normals.
     PassDesc {
         label: "blur",
@@ -99,13 +108,21 @@ const PASSES: [PassDesc; 3] = [
         inputs: &[Target::LinearDepth, Target::SmoothNormals],
         outputs: &[Target::EdgeClasses],
     },
-    // Canny step 5 (hysteresis), then lines over the scene, or a debug view.
+    // Canny step 5: hysteresis.
+    PassDesc {
+        label: "hysteresis",
+        entry_point: "fs_hysteresis",
+        inputs: &[Target::EdgeClasses],
+        outputs: &[Target::KeptLines],
+    },
+    // Styled lines over the scene, or a debug view.
     PassDesc {
         label: "composite",
         entry_point: "fs_composite",
         inputs: &[
             Target::SceneColor,
             Target::EdgeClasses,
+            Target::KeptLines,
             Target::LinearDepth,
             Target::SmoothNormals,
         ],
@@ -247,8 +264,13 @@ impl PostProcess {
         }
     }
 
-    pub fn update(&self, queue: &wgpu::Queue, settings: &Settings) {
-        let uniforms = PostUniforms::new(&settings.line_art, settings.debug.view);
+    pub fn update(&self, queue: &wgpu::Queue, settings: &Settings, frame: u32) {
+        let uniforms = PostUniforms::new(
+            &settings.line_art,
+            &settings.stroke_style,
+            settings.debug.view,
+            frame,
+        );
         queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniforms));
     }
 

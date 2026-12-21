@@ -81,6 +81,9 @@ impl DebugUi {
                     ui.collapsing("Line art", |ui| {
                         panels::line_art(ui, &mut settings.line_art);
                     });
+                    ui.collapsing("Stroke style", |ui| {
+                        panels::stroke_style(ui, &mut settings.stroke_style);
+                    });
                     ui.collapsing("Debug views", |ui| panels::debug(ui, &mut settings.debug));
                     ui.collapsing("Diagnostics", |ui| {
                         panels::diagnostics(ui, self.frame_seconds, resolution, adapter);

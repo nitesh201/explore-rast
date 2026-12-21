@@ -29,7 +29,10 @@ while (($#)); do
 done
 if ((${#cases[@]} == 0)); then
     # Keep in sync with the query parameters in src/config.rs.
-    cases=(default= walk=mode=walk edges=view=edges depth=view=depth normals=view=normals)
+    cases=(
+        default= walk=mode=walk edges=view=edges depth=view=depth normals=view=normals
+        styled='width=3&calligraphy=0.8&dash=12,6&wobble=2'
+    )
 fi
 
 if ((build)); then

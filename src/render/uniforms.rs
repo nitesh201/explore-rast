@@ -6,8 +6,64 @@ use glam::Mat4;
 
 use crate::{
     scene::camera::{FAR, NEAR},
-    settings::{Lighting, LineArt, Stylization, View},
+    settings::{Lighting, LineArt, StrokeStyle, Stylization, View},
 };
+
+/// `View` as numbered in the WGSL (`VIEW_*` constants).
+fn view_index(view: View) -> u32 {
+    match view {
+        View::Shaded => 0,
+        View::Edges => 1,
+        View::Depth => 2,
+        View::Normals => 3,
+    }
+}
+
+/// `LineStyle` in post.wgsl: `StrokeStyle` in shader units.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct LineStyle {
+    /// x = width (px) · y = crease weight · z = calligraphy · w = nib angle (radians).
+    pub shape: [f32; 4],
+    /// x = dash (px, 0 = solid) · y = gap (px) · z = dash jitter · w unused.
+    pub dash: [f32; 4],
+    /// x = amplitude (px) · y = wavelength (px) · z = noise mix · w = noise seed.
+    pub wobble: [f32; 4],
+    /// Linear RGB; w unused.
+    pub color: [f32; 4],
+}
+
+impl LineStyle {
+    /// `frame` counts rendered frames; with `boil` set, it re-seeds the noise.
+    pub fn new(style: &StrokeStyle, frame: u32) -> Self {
+        let seed = match style.boil {
+            0 => 0.0,
+            boil => ((frame / boil) % 997) as f32,
+        };
+        let [r, g, b] = style.color;
+        Self {
+            shape: [
+                style.width.max(0.0),
+                style.crease_weight.max(0.0),
+                style.calligraphy.clamp(0.0, 1.0),
+                style.nib_angle.to_radians(),
+            ],
+            dash: [
+                style.dash.max(0.0),
+                style.gap.max(0.0),
+                style.dash_jitter.clamp(0.0, 1.0),
+                0.0,
+            ],
+            wobble: [
+                style.wobble.max(0.0),
+                style.wavelength.max(1.0),
+                style.wobble_noise.clamp(0.0, 1.0),
+                seed,
+            ],
+            color: [r, g, b, 1.0],
+        }
+    }
+}
 
 /// `SceneUniforms` in scene.wgsl; field meanings are documented there.
 #[repr(C)]
@@ -56,19 +112,21 @@ pub struct PostUniforms {
     pub depth_range: [f32; 4],
     /// x, y = depth low, high · z, w = normal low, high.
     pub thresholds: [f32; 4],
-    /// x = depth lines on · y = normal lines on · w = view (`View` order).
+    /// x = depth lines on · y = normal lines on · w = view (z unused).
     pub flags: [u32; 4],
+    /// x = pixels searched around each pixel for a line to cover it.
+    pub search: [u32; 4],
+    pub style: LineStyle,
 }
 
+/// Search radius cap for screen lines: lines up to twice this wide draw fully.
+pub const MAX_SEARCH: u32 = 8;
+
 impl PostUniforms {
-    pub fn new(line_art: &LineArt, view: View) -> Self {
+    pub fn new(line_art: &LineArt, style: &StrokeStyle, view: View, frame: u32) -> Self {
         let (depth, normals) = (line_art.depth, line_art.normals);
-        let view = match view {
-            View::Shaded => 0,
-            View::Edges => 1,
-            View::Depth => 2,
-            View::Normals => 3,
-        };
+        // Coverage reaches half a width plus half a pixel of antialiasing.
+        let radius = (style.max_width() * 0.5 + 0.5).ceil() as u32;
         Self {
             depth_range: [NEAR, FAR, 0.0, 0.0],
             thresholds: [depth.low, depth.high, normals.low, normals.high],
@@ -76,8 +134,10 @@ impl PostUniforms {
                 u32::from(depth.enabled),
                 u32::from(normals.enabled),
                 0,
-                view,
+                view_index(view),
             ],
+            search: [radius.min(MAX_SEARCH), 0, 0, 0],
+            style: LineStyle::new(style, frame),
         }
     }
 }
@@ -147,6 +207,14 @@ mod tests {
                 depth_range,
                 thresholds,
                 flags,
+                search,
+                style,
+            }),
+            layout!(LineStyle {
+                shape,
+                dash,
+                wobble,
+                color,
             }),
         ];
         let shaders = shaders();
@@ -170,6 +238,53 @@ mod tests {
                 }
             }
             assert!(found, "no WGSL struct named {name}");
+        }
+    }
+
+    /// Default settings draw plain 1-pixel lines, as Canny did before styling: the
+    /// one-pixel search finds only the pixel itself, and every effect is off.
+    #[test]
+    fn default_style_draws_plain_lines() {
+        let settings = crate::settings::Settings::default();
+        let post = PostUniforms::new(
+            &settings.line_art,
+            &settings.stroke_style,
+            settings.debug.view,
+            123,
+        );
+        assert_eq!(post.search[0], 1);
+        let style = post.style;
+        assert_eq!(style.shape[0], 1.0);
+        assert_eq!(style.shape[1], 1.0);
+        assert_eq!(style.shape[2], 0.0, "calligraphy");
+        assert_eq!(style.dash[0], 0.0, "solid");
+        assert_eq!(style.wobble[0], 0.0, "wobble");
+        assert_eq!(style.wobble[3], 0.0, "still noise");
+        assert_eq!(style.color, [0.0, 0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn view_constants_match_wgsl() {
+        for (file, module) in shaders() {
+            for (_, constant) in module.constants.iter() {
+                let Some(name) = constant
+                    .name
+                    .as_deref()
+                    .and_then(|n| n.strip_prefix("VIEW_"))
+                else {
+                    continue;
+                };
+                let naga::Expression::Literal(naga::Literal::U32(value)) =
+                    module.global_expressions[constant.init]
+                else {
+                    panic!("VIEW_{name} in {file} is not a u32 literal");
+                };
+                let view = View::ALL
+                    .into_iter()
+                    .find(|v| v.name().eq_ignore_ascii_case(name))
+                    .unwrap_or_else(|| panic!("VIEW_{name} in {file} names no View"));
+                assert_eq!(view_index(view), value, "VIEW_{name} in {file}");
+            }
         }
     }
 

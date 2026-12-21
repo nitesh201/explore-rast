@@ -12,6 +12,7 @@ pub struct Settings {
     pub look: Look,
     pub stylization: Stylization,
     pub line_art: LineArt,
+    pub stroke_style: StrokeStyle,
     pub debug: Debug,
 }
 
@@ -147,6 +148,62 @@ pub struct EdgeSettings {
     pub enabled: bool,
     pub low: f32,
     pub high: f32,
+}
+
+/// How line art is drawn. The defaults draw plain 1-pixel lines; each effect is
+/// off at 0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StrokeStyle {
+    /// Line width in pixels.
+    pub width: f32,
+    /// Width of crease (and normal-edge) lines relative to silhouettes.
+    pub crease_weight: f32,
+    /// 0..1: how much width depends on direction, as with a broad nib.
+    pub calligraphy: f32,
+    /// Nib angle in degrees: lines along it are thinnest.
+    pub nib_angle: f32,
+    /// Dash length in pixels; 0 draws solid lines.
+    pub dash: f32,
+    /// Gap between dashes in pixels.
+    pub gap: f32,
+    /// 0..1: random shortening of each dash.
+    pub dash_jitter: f32,
+    /// Sideways displacement in pixels.
+    pub wobble: f32,
+    /// Wavelength of the displacement in pixels.
+    pub wavelength: f32,
+    /// 0..1: from a regular sine (0) to smooth noise (1).
+    pub wobble_noise: f32,
+    /// Re-seeds the noise every this many frames; 0 keeps it still.
+    pub boil: u32,
+    /// Linear RGB.
+    pub color: [f32; 3],
+}
+
+impl Default for StrokeStyle {
+    fn default() -> Self {
+        Self {
+            width: 1.0,
+            crease_weight: 1.0,
+            calligraphy: 0.0,
+            nib_angle: 45.0,
+            dash: 0.0,
+            gap: 6.0,
+            dash_jitter: 0.0,
+            wobble: 0.0,
+            wavelength: 40.0,
+            wobble_noise: 0.0,
+            boil: 0,
+            color: [0.0; 3],
+        }
+    }
+}
+
+impl StrokeStyle {
+    /// Widest line any source can draw, in pixels.
+    pub fn max_width(&self) -> f32 {
+        self.width * self.crease_weight.max(1.0)
+    }
 }
 
 #[derive(Default)]
