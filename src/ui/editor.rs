@@ -72,6 +72,9 @@ impl Editor {
                 Stage::Terrain => {
                     "Hills, ridges, and terraced mesas: grazing silhouettes and creases"
                 }
+                Stage::City => {
+                    "Stepped towers on a street grid: creases at many scales, long lines"
+                }
                 _ => "Smooth shapes for line art on curved silhouettes",
             });
             return;

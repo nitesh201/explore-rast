@@ -59,6 +59,16 @@ impl Camera {
         }
     }
 
+    /// Down a diagonal over the towers.
+    pub fn city() -> Self {
+        Self {
+            yaw: 0.785,
+            pitch: 0.5,
+            distance: 62.0,
+            target: Vec3::new(0.0, 3.0, 0.0),
+        }
+    }
+
     pub fn orbit(&mut self, delta: [f32; 2]) {
         self.yaw -= delta[0] * 0.008;
         self.pitch = (self.pitch + delta[1] * 0.008).clamp(-1.4, 1.4);

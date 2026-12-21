@@ -19,10 +19,12 @@ pub enum Stage {
     Gallery,
     /// Seeded hills, ridged mountains, terraced mesas, and rocks. Orbit only.
     Terrain,
+    /// Seeded street grid of stepped towers. Orbit only.
+    City,
 }
 
 impl Stage {
-    pub const ALL: [Stage; 3] = [Stage::Dungeon, Stage::Gallery, Stage::Terrain];
+    pub const ALL: [Stage; 4] = [Stage::Dungeon, Stage::Gallery, Stage::Terrain, Stage::City];
 
     /// URL and UI name.
     pub fn name(self) -> &'static str {
@@ -30,12 +32,13 @@ impl Stage {
             Stage::Dungeon => "dungeon",
             Stage::Gallery => "gallery",
             Stage::Terrain => "terrain",
+            Stage::City => "city",
         }
     }
 
     /// Stages built from `Scene::seed` rather than the dungeon's tile world.
     pub fn is_procedural(self) -> bool {
-        matches!(self, Stage::Terrain)
+        matches!(self, Stage::Terrain | Stage::City)
     }
 }
 
@@ -107,6 +110,7 @@ impl Scene {
             Stage::Dungeon => Camera::default(),
             Stage::Gallery => Camera::gallery(),
             Stage::Terrain => Camera::terrain(),
+            Stage::City => Camera::city(),
         };
     }
 
@@ -137,6 +141,7 @@ impl Scene {
             Stage::Dungeon => mesh::geometry(&self.world),
             Stage::Gallery => mesh::gallery(),
             Stage::Terrain => procedural::terrain(self.seed),
+            Stage::City => procedural::city(self.seed),
         }
     }
 

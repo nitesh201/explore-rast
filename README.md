@@ -4,7 +4,7 @@ A small Rust/wgpu rendering testbed that runs in the browser through WebAssembly
 It owns GPU initialization and frame submission, with egui overlaid for debugging.
 The scene is a seeded dungeon with a tile editor, an orbit camera for inspection,
 and a first-person walkthrough with wall collision. Other stages show smooth
-curved shapes and seeded terrain. Screen-space line art
+curved shapes and seeded terrain and city scenes. Screen-space line art
 (Canny edges on depth and normals) is drawn in a configurable style: width,
 calligraphy, dashes, and wobble.
 
@@ -56,6 +56,9 @@ they are in the URL (see [Configure a run](#configure-a-run)).
   - **terrain**: hills, ridged mountains, terraced mesas, and rocks. It shows
     grazing silhouettes, smooth slopes against sharp creases, and depth edges that
     weaken with distance.
+  - **city**: a 5 × 5 street grid whose blocks split into lots with stepped towers,
+    ledges, cornices, rooftop tanks, and dashed road markings. It shows creases at
+    many scales and long parallel lines.
 
   These stages and the gallery can only be orbited, and the editing and walking
   controls below apply to the dungeon. The procedural seed is separate from the
@@ -128,7 +131,7 @@ Query parameters set the starting state, e.g.
 
 | Parameter | Effect |
 | --- | --- |
-| `stage=dungeon\|gallery\|terrain` | What is on stage (default dungeon); `mode=walk` only works in the dungeon |
+| `stage=dungeon\|gallery\|terrain\|city` | What is on stage (default dungeon); `mode=walk` only works in the dungeon |
 | `seed=N` | Generate the dungeon and the procedural stages from seed N (default 1) |
 | `mode=edit\|walk` | Start editing (default) or walking from spawn |
 | `props=N`, `prop_seed=N` | Prop count (default 30) and the seed to scatter them from (default: `seed`) |
@@ -160,8 +163,8 @@ edits are never encoded, since links regenerate from the seed.
 | `src/world/props.rs` | Prop types, placement rules, prop collision |
 | `src/scene/mod.rs` | Scene state: stage, world, edit/walk mode, player movement |
 | `src/scene/camera.rs` | Orbit camera, projection, clip planes |
-| `src/scene/mesh.rs` | CPU meshes: walls, floor, props, gallery shapes (`Geometry` with named index ranges) |
-| `src/scene/procedural/` | Seeded terrain builder, the shared heightfield ground, and gradient noise |
+| `src/scene/mesh.rs` | CPU meshes: walls, floor, props, gallery shapes, box and tube primitives (`Geometry` with named index ranges) |
+| `src/scene/procedural/` | Seeded terrain and city builders, the shared heightfield ground, and gradient noise |
 | `src/render/renderer.rs` | Device, canvas surface, resize, frame encoding and submission |
 | `src/render/scene_pass.rs` | Scene pipeline, mesh buffers, per-draw uniforms, draws (color + normals + depth) |
 | `src/render/post.rs` | Screen-space passes: `Target` (every offscreen texture) and the `PASSES` table |

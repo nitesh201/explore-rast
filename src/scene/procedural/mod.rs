@@ -1,9 +1,11 @@
-//! Seeded, procedurally generated stages: terrain. Each builder
+//! Seeded, procedurally generated stages: terrain and city. Each builder
 //! turns a seed into `Geometry`, using the same ranges as the dungeon: `walls` and
 //! `floor` take the wall and floor colors, `props` uses vertex colors.
+mod city;
 mod noise;
 mod terrain;
 
+pub use city::city;
 pub use terrain::terrain;
 
 use glam::{Vec2, Vec3};
