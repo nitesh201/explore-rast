@@ -16,11 +16,11 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// The color the scene is cleared to: the background, gray under monochrome
-    /// cel shading (linear-light luminance, Rec. 709 weights).
+    /// The color the scene is cleared to: the background, gray under a monochrome
+    /// shading mode (linear-light luminance, Rec. 709 weights).
     pub fn clear_color(&self) -> [f32; 3] {
         let [r, g, b] = self.look.background;
-        if self.stylization.cel {
+        if self.stylization.shading.monochrome() {
             [0.2126 * r + 0.7152 * g + 0.0722 * b; 3]
         } else {
             [r, g, b]
@@ -63,20 +63,52 @@ impl Default for Look {
     }
 }
 
-/// Non-photorealistic shading.
+/// How surfaces are shaded.
 pub struct Stylization {
-    /// Monochrome cel shading: lighting snapped to bands, surface colors ignored.
-    pub cel: bool,
-    /// Number of light levels, from unlit to fully lit (at least 2).
+    pub shading: Shading,
+    /// Cel shading: number of light levels, from unlit to fully lit (at least 2).
     pub bands: u32,
 }
 
 impl Default for Stylization {
     fn default() -> Self {
         Self {
-            cel: true,
+            shading: Shading::Cel,
             bands: 3,
         }
+    }
+}
+
+/// The scene shader's lighting model. Adding one: a variant here (and in `ALL`), a
+/// `SHADING_<NAME>` constant equal to its `index` in scene.wgsl, and a case in
+/// `fs_main`. A test checks that the constants and indices agree.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shading {
+    /// Diffuse light and ambient, times the surface color.
+    Lambert,
+    /// Monochrome cel shading: diffuse light snapped to bands, surface colors ignored.
+    Cel,
+}
+
+impl Shading {
+    pub const ALL: [Shading; 2] = [Shading::Lambert, Shading::Cel];
+
+    /// URL and UI name; the WGSL constant is `SHADING_` and this in upper case.
+    pub fn name(self) -> &'static str {
+        match self {
+            Shading::Lambert => "lambert",
+            Shading::Cel => "cel",
+        }
+    }
+
+    /// The value the shader receives in `SceneUniforms::shading`.
+    pub fn index(self) -> u32 {
+        self as u32
+    }
+
+    /// Surface colors are ignored, so the background turns gray to match.
+    pub fn monochrome(self) -> bool {
+        self == Shading::Cel
     }
 }
 
