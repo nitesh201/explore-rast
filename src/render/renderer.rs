@@ -156,7 +156,8 @@ impl Renderer {
                 return Err("Canvas texture validation failed".into());
             }
         };
-        self.scene_pass.rebuild_world(&self.queue, scene);
+        self.scene_pass
+            .rebuild_world(&self.device, &self.queue, scene);
         let aspect = self.config.width as f32 / self.config.height as f32;
         self.scene_pass
             .update_uniforms(&self.queue, scene, settings, aspect);

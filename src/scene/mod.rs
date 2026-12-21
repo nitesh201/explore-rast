@@ -5,7 +5,7 @@
 pub mod camera;
 pub mod mesh;
 
-use crate::world::World;
+use crate::world::{World, props::DEFAULT_PROPS};
 use camera::{Camera, projection};
 use glam::{Mat4, Vec2, Vec3};
 
@@ -21,13 +21,13 @@ pub struct Scene {
 
 impl Default for Scene {
     fn default() -> Self {
-        Self::new(1)
+        Self::new(1, DEFAULT_PROPS)
     }
 }
 
 impl Scene {
-    pub fn new(seed: u32) -> Self {
-        let world = World::generate(seed);
+    pub fn new(seed: u32, props: usize) -> Self {
+        let world = World::generate(seed, props);
         let position = world.spawn;
         Self {
             camera: Camera::default(),
@@ -40,9 +40,9 @@ impl Scene {
         }
     }
 
-    pub fn regenerate(&mut self, seed: u32) {
+    pub fn regenerate(&mut self, seed: u32, props: usize) {
         let revision = self.world.revision.wrapping_add(1);
-        self.world = World::generate(seed);
+        self.world = World::generate(seed, props);
         self.world.revision = revision;
         self.respawn();
     }
@@ -101,6 +101,7 @@ mod tests {
     fn walk_mode_uses_normalized_camera_relative_movement() {
         let mut scene = Scene::default();
         // Give the player an open area so this test isolates movement from walls.
+        scene.world.props.clear();
         for z in 1..SIZE - 1 {
             for x in 1..SIZE - 1 {
                 scene.world.paint(x, z, true);
@@ -129,7 +130,7 @@ mod tests {
             ..Scene::default()
         };
         let revision = scene.world.revision;
-        scene.regenerate(42);
+        scene.regenerate(42, DEFAULT_PROPS);
         assert_ne!(scene.world.revision, revision);
         assert_eq!(scene.position, scene.world.spawn);
         assert!(scene.world.can_stand(scene.position));

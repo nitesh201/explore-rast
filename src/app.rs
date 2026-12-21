@@ -155,7 +155,7 @@ impl ApplicationHandler<UserEvent> for App {
                 let ui = DebugUi::new(
                     window,
                     renderer.device.limits().max_texture_dimension_2d as usize,
-                    scene.world.seed,
+                    &scene.world,
                 );
                 self.running = Some(Running {
                     renderer,
@@ -271,7 +271,10 @@ fn configured_start() -> (Scene, Settings) {
     for warning in config::apply_query(&query, &mut settings, &mut start) {
         web_sys::console::warn_1(&warning.into());
     }
-    let mut scene = Scene::new(start.seed);
+    let mut scene = Scene::new(start.seed, start.props);
+    if let Some(prop_seed) = start.prop_seed {
+        scene.world.scatter_props(prop_seed, start.props);
+    }
     if start.mode == Mode::Walk {
         scene.respawn();
         scene.playing = true;

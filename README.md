@@ -46,6 +46,11 @@ they are in the URL (see [Configure a run](#configure-a-run)).
 - **Generate** builds a reproducible 40 × 40 dungeon from the numeric seed.
   **Next seed** increments the seed and generates another layout. Fourteen
   rectangular rooms are connected by L-shaped corridors; rooms may overlap.
+- **Props** scatters that many random cubes, spheres, cylinders, and cones on
+  the floor (default 30); **Scatter** rerolls them. Props block movement but
+  never cut off floor: they stand only in open tiles, never next to each other
+  or on spawn, and painting a wall beside one removes it. The map shows them as
+  dots.
 - In **Edit**, select **Floor**, **Wall**, or **Spawn**, then click or drag on
   the overhead map. The 3D geometry updates immediately. Green marks spawn.
   The outer wall and spawn tile cannot be erased. Spawn can only be placed on
@@ -83,6 +88,7 @@ Query parameters set the starting state, e.g.
 | --- | --- |
 | `seed=N` | Generate the dungeon from seed N (default 1) |
 | `mode=edit\|walk` | Start editing (default) or walking from spawn |
+| `props=N`, `prop_seed=N` | Prop count (default 30) and the seed to scatter them from (default: `seed`) |
 | `light=x,y,z` | Direction toward the light |
 | `intensity=F`, `ambient=F` | Light intensity and ambient level |
 
@@ -99,10 +105,11 @@ edits are never encoded, since links regenerate from the seed.
 | `src/input.rs` | Keys, Esc, orbit drags and zoom, Walk-mode mouse look and pointer capture |
 | `src/settings.rs` | Every runtime tunable, grouped (`Lighting`, `Look`), with defaults |
 | `src/config.rs` | URL query parameters ↔ settings and start options |
-| `src/world/` | Tile grid, seeded generation, editing rules, circle/wall collision |
+| `src/world/mod.rs` | Tile grid, seeded generation, editing rules, circle/wall collision |
+| `src/world/props.rs` | Prop types, placement rules, prop collision |
 | `src/scene/mod.rs` | Scene state: world, edit/walk mode, player movement |
 | `src/scene/camera.rs` | Orbit camera, projection, clip planes |
-| `src/scene/mesh.rs` | CPU meshes (`Vertex`, `Geometry` with named index ranges) |
+| `src/scene/mesh.rs` | CPU meshes: walls, floor, props (`Geometry` with named index ranges) |
 | `src/render/renderer.rs` | Device, canvas surface, resize, frame encoding and submission |
 | `src/render/scene_pass.rs` | Scene pipeline, mesh buffers, per-draw uniforms, draws |
 | `src/render/uniforms.rs` | CPU mirrors of WGSL uniform structs (tested against the WGSL) |
@@ -120,11 +127,15 @@ Recoverable surface problems recreate/reconfigure the surface; fatal GPU errors
 stop drawing and show the first error with a reload instruction.
 
 The world is right-handed with Y up and WebGPU depth in 0..1. Wall faces have
-separate vertices for flat normals; geometry uses 32-bit indices. The tile grid
+separate vertices for flat normals; geometry uses 32-bit indices. Vertices carry
+a color multiplied by the draw's uniform color: white for walls and floor, the
+prop's own color for props, which are built in world space (with an inverse
+transpose normal matrix for their non-uniform scale). The tile grid
 is shared by generation, editing, rendering, and collision. Geometry is rebuilt
-only after tile changes and uploaded into reusable GPU buffers. Collision checks
-a circular player footprint against nearby wall tiles, with small movement steps
-to prevent tunneling.
+only after tile or prop changes and uploaded into reusable GPU buffers, which grow
+when props need more room. Collision checks a circular player footprint against
+nearby wall tiles and prop circles, with small movement steps to prevent
+tunneling.
 The shader's normal transform assumes rotation/translation; introduce an inverse
 transpose normal matrix if adding nonuniform scaling.
 

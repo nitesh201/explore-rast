@@ -1,4 +1,6 @@
 //! The lit scene: pipeline, world mesh buffers, per-draw uniforms, and draw calls.
+use std::ops::Range;
+
 use glam::Mat4;
 
 use super::uniforms::SceneUniforms;
@@ -16,11 +18,11 @@ pub struct ScenePass {
     pipeline: wgpu::RenderPipeline,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    wall_indices: u32,
     mesh_revision: u64,
-    total_indices: u32,
-    uniforms: [wgpu::Buffer; 2],
-    bind_groups: [wgpu::BindGroup; 2],
+    /// Walls, floor, props: index ranges drawn with the matching uniforms.
+    ranges: [Range<u32>; 3],
+    uniforms: [wgpu::Buffer; 3],
+    bind_groups: [wgpu::BindGroup; 3],
 }
 
 impl ScenePass {
@@ -39,7 +41,7 @@ impl ScenePass {
             }],
         });
         // Separate uniforms avoid overwriting one object's data before submission.
-        let uniforms = ["wall uniforms", "ground uniforms"].map(|label| {
+        let uniforms = ["wall uniforms", "ground uniforms", "prop uniforms"].map(|label| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
                 size: size_of::<SceneUniforms>() as u64,
@@ -76,7 +78,7 @@ impl ScenePass {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: size_of::<Vertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3],
                 })],
             },
             fragment: Some(wgpu::FragmentState {
@@ -104,7 +106,8 @@ impl ScenePass {
             multiview_mask: None,
             cache: None,
         });
-        // Fixed map bounds let edits reuse GPU allocations, including an all-wall map.
+        // Fixed map bounds let wall edits reuse GPU allocations, including an all-wall
+        // map; props are unbounded, so `rebuild_world` grows the buffers if needed.
         let max_walls = crate::world::SIZE.pow(2);
         let vertices = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("dungeon vertices"),
@@ -122,24 +125,44 @@ impl ScenePass {
             pipeline,
             vertices,
             indices,
-            wall_indices: 0,
             mesh_revision: u64::MAX,
-            total_indices: 0,
+            ranges: [0..0, 0..0, 0..0],
             uniforms,
             bind_groups,
         }
     }
 
     /// Uploads the world mesh if it changed since the last call.
-    pub fn rebuild_world(&mut self, queue: &wgpu::Queue, scene: &Scene) {
+    pub fn rebuild_world(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) {
         if self.mesh_revision == scene.world.revision {
             return;
         }
         let geometry = mesh::geometry(&scene.world);
-        queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&geometry.vertices));
-        queue.write_buffer(&self.indices, 0, bytemuck::cast_slice(&geometry.indices));
-        self.wall_indices = geometry.walls.end;
-        self.total_indices = geometry.floor.end;
+        for (buffer, bytes, usage, label) in [
+            (
+                &mut self.vertices,
+                bytemuck::cast_slice::<_, u8>(&geometry.vertices),
+                wgpu::BufferUsages::VERTEX,
+                "dungeon vertices",
+            ),
+            (
+                &mut self.indices,
+                bytemuck::cast_slice(&geometry.indices),
+                wgpu::BufferUsages::INDEX,
+                "dungeon indices",
+            ),
+        ] {
+            if bytes.len() as u64 > buffer.size() {
+                *buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some(label),
+                    size: (bytes.len() as u64).next_power_of_two(),
+                    usage: usage | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            queue.write_buffer(buffer, 0, bytes);
+        }
+        self.ranges = [geometry.walls, geometry.floor, geometry.props];
         self.mesh_revision = scene.world.revision;
     }
 
@@ -151,7 +174,12 @@ impl ScenePass {
         aspect: f32,
     ) {
         let view_projection = scene.view_projection(aspect);
-        let colors = [settings.look.wall_color, settings.look.floor_color];
+        // Props carry their own colors per vertex.
+        let colors = [
+            settings.look.wall_color,
+            settings.look.floor_color,
+            [1.0; 3],
+        ];
         for (buffer, color) in self.uniforms.iter().zip(colors) {
             let uniforms =
                 SceneUniforms::new(view_projection, Mat4::IDENTITY, color, &settings.lighting);
@@ -196,10 +224,12 @@ impl ScenePass {
         pass.set_pipeline(&self.pipeline);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        pass.set_bind_group(0, &self.bind_groups[0], &[]);
-        pass.draw_indexed(0..self.wall_indices, 0, 0..1);
-        pass.set_bind_group(0, &self.bind_groups[1], &[]);
-        pass.draw_indexed(self.wall_indices..self.total_indices, 0, 0..1);
+        for (bind_group, range) in self.bind_groups.iter().zip(&self.ranges) {
+            if !range.is_empty() {
+                pass.set_bind_group(0, bind_group, &[]);
+                pass.draw_indexed(range.clone(), 0, 0..1);
+            }
+        }
     }
 }
 

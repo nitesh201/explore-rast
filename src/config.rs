@@ -1,11 +1,11 @@
-//! Run configuration from the page URL, e.g. `?seed=7&mode=walk&ambient=0.3`.
+//! Run configuration from the page URL, e.g. `?seed=7&mode=walk&props=10&ambient=0.3`.
 //!
 //! Only a chosen subset of the state is configurable; extend `apply_query` and
 //! `to_query` together when a new tunable is worth reproducing from a link. Unknown
 //! keys and bad values produce warnings and are otherwise ignored.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
-use crate::settings::Settings;
+use crate::{settings::Settings, world::props::DEFAULT_PROPS};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
@@ -18,6 +18,9 @@ pub enum Mode {
 pub struct StartOptions {
     pub seed: u32,
     pub mode: Mode,
+    pub props: usize,
+    /// Scatter props from this seed instead of the layout seed.
+    pub prop_seed: Option<u32>,
 }
 
 impl Default for StartOptions {
@@ -25,6 +28,8 @@ impl Default for StartOptions {
         Self {
             seed: 1,
             mode: Mode::Edit,
+            props: DEFAULT_PROPS,
+            prop_seed: None,
         }
     }
 }
@@ -48,6 +53,8 @@ pub fn apply_query(query: &str, settings: &mut Settings, start: &mut StartOption
                     _ => None,
                 },
             ),
+            "props" => set(&mut start.props, value.parse().ok()),
+            "prop_seed" => set(&mut start.prop_seed, value.parse().ok().map(Some)),
             "light" => set(&mut settings.lighting.direction, floats(value)),
             "intensity" => set(&mut settings.lighting.intensity, float(value)),
             "ambient" => set(&mut settings.lighting.ambient, float(value)),
@@ -72,6 +79,12 @@ pub fn to_query(settings: &Settings, start: &StartOptions) -> String {
     let mut pairs = vec![format!("seed={}", start.seed)];
     if start.mode == Mode::Walk {
         pairs.push("mode=walk".into());
+    }
+    if start.props != DEFAULT_PROPS {
+        pairs.push(format!("props={}", start.props));
+    }
+    if let Some(prop_seed) = start.prop_seed.filter(|&s| s != start.seed) {
+        pairs.push(format!("prop_seed={prop_seed}"));
     }
     let lighting = &settings.lighting;
     if lighting.direction != defaults.lighting.direction {
@@ -127,13 +140,15 @@ mod tests {
     #[test]
     fn applies_known_parameters() {
         let (settings, start, warnings) =
-            parse("?seed=7&mode=walk&light=0,1,-0.5&intensity=2&ambient=0.3");
+            parse("?seed=7&mode=walk&props=5&prop_seed=3&light=0,1,-0.5&intensity=2&ambient=0.3");
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(
             start,
             StartOptions {
                 seed: 7,
-                mode: Mode::Walk
+                mode: Mode::Walk,
+                props: 5,
+                prop_seed: Some(3),
             }
         );
         assert_eq!(settings.lighting.direction, [0.0, 1.0, -0.5]);
@@ -144,8 +159,8 @@ mod tests {
     #[test]
     fn warns_about_unknown_keys_and_bad_values_and_keeps_going() {
         let (settings, start, warnings) =
-            parse("seed=x&wat=1&mode=fly&light=1,2&ambient=NaN&intensity=2");
-        assert_eq!(warnings.len(), 5, "{warnings:?}");
+            parse("seed=x&wat=1&mode=fly&light=1,2&ambient=NaN&intensity=2&props=-1");
+        assert_eq!(warnings.len(), 6, "{warnings:?}");
         assert_eq!(start, StartOptions::default());
         assert_eq!(
             settings.lighting.direction,
@@ -156,9 +171,13 @@ mod tests {
 
     #[test]
     fn to_query_round_trips() {
-        let (settings, start, _) = parse("seed=9&mode=walk&light=0.25,1,0&ambient=0.05");
+        let (settings, start, _) =
+            parse("seed=9&mode=walk&props=0&prop_seed=4&light=0.25,1,0&ambient=0.05");
         let query = to_query(&settings, &start);
-        assert_eq!(query, "seed=9&mode=walk&light=0.25,1,0&ambient=0.05");
+        assert_eq!(
+            query,
+            "seed=9&mode=walk&props=0&prop_seed=4&light=0.25,1,0&ambient=0.05"
+        );
         let (again, start_again, warnings) = parse(&query);
         assert!(warnings.is_empty());
         assert_eq!(start_again, start);

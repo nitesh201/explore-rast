@@ -11,11 +11,17 @@ struct SceneUniforms {
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) normal: vec3<f32>,
+    @location(1) color: vec3<f32>,
 };
 
 @vertex
-fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>) -> VertexOutput {
+fn vs_main(
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color: vec3<f32>,
+) -> VertexOutput {
     var out: VertexOutput;
+    out.color = color;
     out.position = uniforms.view_projection * uniforms.model * vec4(position, 1.0);
     // Models only rotate/translate; nonuniform scaling would need a normal matrix.
     out.normal = (uniforms.model * vec4(normal, 0.0)).xyz;
@@ -27,6 +33,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // The UI allows a zero direction: keep it finite and let ambient light dominate.
     let direction = uniforms.light.xyz / max(length(uniforms.light.xyz), 0.0001);
     let diffuse = max(dot(normalize(in.normal), direction), 0.0);
-    let linear_color = uniforms.color.rgb * (uniforms.params.x + diffuse * uniforms.light.w);
+    let linear_color = uniforms.color.rgb * in.color * (uniforms.params.x + diffuse * uniforms.light.w);
     return vec4(linear_color, 1.0);
 }

@@ -4,7 +4,7 @@ use winit::window::Window;
 use crate::{
     input,
     scene::{Scene, camera::Camera},
-    world::SIZE,
+    world::{SIZE, World},
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -16,14 +16,18 @@ enum Brush {
 
 pub struct Editor {
     seed: u32,
+    props: usize,
+    prop_seed: u32,
     brush: Brush,
     last_tile: Option<(usize, usize)>,
 }
 
 impl Editor {
-    pub fn new(seed: u32) -> Self {
+    pub fn new(world: &World) -> Self {
         Self {
-            seed,
+            seed: world.seed,
+            props: world.prop_count,
+            prop_seed: world.prop_seed,
             brush: Brush::Floor,
             last_tile: None,
         }
@@ -60,11 +64,23 @@ impl Editor {
             ui.label("Seed");
             ui.add(egui::DragValue::new(&mut self.seed));
             if ui.button("Generate").clicked() {
-                scene.regenerate(self.seed);
+                self.prop_seed = self.seed;
+                scene.regenerate(self.seed, self.props);
             }
             if ui.button("Next seed").clicked() {
                 self.seed = self.seed.wrapping_add(1);
-                scene.regenerate(self.seed);
+                self.prop_seed = self.seed;
+                scene.regenerate(self.seed, self.props);
+            }
+        });
+        ui.horizontal(|ui| {
+            let count = ui.add(egui::Slider::new(&mut self.props, 0..=80).text("Props"));
+            let scatter = ui.button("Scatter").clicked();
+            if scatter {
+                self.prop_seed = self.prop_seed.wrapping_add(1);
+            }
+            if scatter || count.changed() {
+                scene.world.scatter_props(self.prop_seed, self.props);
             }
         });
         ui.add_enabled_ui(!scene.playing, |ui| {
@@ -75,7 +91,8 @@ impl Editor {
             });
         });
         self.map(ui, scene);
-        ui.small("Green: spawn · yellow: player · outer walls are fixed");
+        ui.small("Green: spawn · yellow: player · dots: props · outer walls are fixed");
+        ui.small("Props never block a path; walls painted beside one remove it.");
         ui.small("Edits stay in memory; Generate replaces the layout.");
     }
 
@@ -129,6 +146,14 @@ impl Editor {
             }
         }
         let map_point = |p: glam::Vec2| rect.min + egui::vec2(p.x * cell, p.y * cell);
+        for prop in &scene.world.props {
+            let [r, g, b] = prop.color.map(|c| c.min(1.0));
+            painter.circle_filled(
+                map_point(prop.position),
+                cell * prop.radius,
+                egui::Rgba::from_rgb(r, g, b),
+            );
+        }
         painter.circle_filled(
             map_point(scene.world.spawn),
             cell * 0.38,

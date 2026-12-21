@@ -8,6 +8,7 @@ use crate::{
     config::{self, Mode, StartOptions},
     scene::Scene,
     settings::Settings,
+    world::World,
 };
 use editor::Editor;
 
@@ -26,7 +27,7 @@ pub struct DebugUi {
 }
 
 impl DebugUi {
-    pub fn new(window: &Window, max_texture_side: usize, seed: u32) -> Self {
+    pub fn new(window: &Window, max_texture_side: usize, world: &World) -> Self {
         let context = egui::Context::default();
         let input = egui_winit::State::new(
             context.clone(),
@@ -40,7 +41,7 @@ impl DebugUi {
             context,
             input,
             frame_seconds: 1.0 / 60.0,
-            editor: Editor::new(seed),
+            editor: Editor::new(world),
         }
     }
 
@@ -98,13 +99,16 @@ impl DebugUi {
 /// Rewrites the address bar so reloading or sharing the URL starts this setup.
 /// Manual tile edits are not included: the link regenerates from the seed.
 fn link_to_setup(scene: &Scene, settings: &Settings) {
+    let world = &scene.world;
     let start = StartOptions {
-        seed: scene.world.seed,
+        seed: world.seed,
         mode: if scene.playing {
             Mode::Walk
         } else {
             Mode::Edit
         },
+        props: world.prop_count,
+        prop_seed: Some(world.prop_seed),
     };
     let url = format!("?{}", config::to_query(settings, &start));
     if let Some(history) = web_sys::window().and_then(|w| w.history().ok()) {
