@@ -55,8 +55,9 @@ they are in the URL (see [Configure a run](#configure-a-run)).
 - **Generate** builds a reproducible 40 × 40 dungeon from the numeric seed.
   **Next seed** increments the seed and generates another layout. Fourteen
   rectangular rooms are connected by L-shaped corridors; rooms may overlap.
-- **Props** scatters that many random cubes, spheres, cylinders, and cones on
-  the floor (default 30); **Scatter** rerolls them. Props block movement but
+- **Props** scatters that many random shapes on the floor (default 30): cubes,
+  spheres, cylinders, and cones, plus the gallery's tori, knots, rounded boxes,
+  and blobs; **Scatter** rerolls them. Props block movement but
   never cut off floor: they stand only in open tiles, never next to each other
   or on spawn, and painting a wall beside one removes it. The map shows them as
   dots.

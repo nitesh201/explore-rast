@@ -1,4 +1,5 @@
-//! Props: random obstacles (cubes, spheres, cylinders, cones) scattered on the floor.
+//! Props: random obstacles scattered on the floor: cubes, spheres, cylinders, cones,
+//! and the smooth curved shapes also shown in the gallery.
 //!
 //! Placement keeps every floor tile reachable: props stand only in tiles whose 8
 //! neighbours are floor, never next to another prop or on the spawn tile, so a walker
@@ -15,6 +16,23 @@ pub enum PropKind {
     Sphere,
     Cylinder,
     Cone,
+    Torus,
+    Knot,
+    RoundedBox,
+    Blob,
+}
+
+impl PropKind {
+    pub const ALL: [PropKind; 8] = [
+        PropKind::Cube,
+        PropKind::Sphere,
+        PropKind::Cylinder,
+        PropKind::Cone,
+        PropKind::Torus,
+        PropKind::Knot,
+        PropKind::RoundedBox,
+        PropKind::Blob,
+    ];
 }
 
 /// A decorative obstacle standing on the floor, centered in its tile.
@@ -71,18 +89,17 @@ impl World {
             if taken {
                 continue;
             }
-            let kind = [
-                PropKind::Cube,
-                PropKind::Sphere,
-                PropKind::Cylinder,
-                PropKind::Cone,
-            ][rng.below(4)];
+            let kind = PropKind::ALL[rng.below(PropKind::ALL.len())];
             let radius = rng.range(0.22, 0.45);
             let height = match kind {
                 PropKind::Sphere => radius * 2.0,
                 // Side length of a square whose corners touch the footprint circle.
                 PropKind::Cube => radius * std::f32::consts::SQRT_2,
                 PropKind::Cylinder | PropKind::Cone => rng.range(0.4, 1.4),
+                // Curved shapes keep their own proportions; see scene::mesh::Curved.
+                PropKind::Torus | PropKind::Knot | PropKind::RoundedBox | PropKind::Blob => {
+                    radius * 2.0
+                }
             };
             let shade = rng.range(0.75, 1.1);
             self.props.push(Prop {
