@@ -6,7 +6,7 @@
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
 use crate::{
-    settings::{EdgeSettings, Settings, View},
+    settings::{EdgeSettings, Settings, Shading, View},
     world::props::DEFAULT_PROPS,
 };
 
@@ -59,7 +59,10 @@ pub fn apply_query(query: &str, settings: &mut Settings, start: &mut StartOption
             "props" => set(&mut start.props, value.parse().ok()),
             "prop_seed" => set(&mut start.prop_seed, value.parse().ok().map(Some)),
             "light" => set(&mut settings.lighting.direction, floats(value)),
-            "cel" => set(&mut settings.stylization.cel, boolean(value)),
+            "shading" => set(
+                &mut settings.stylization.shading,
+                Shading::ALL.into_iter().find(|s| s.name() == value),
+            ),
             "bands" => set(
                 &mut settings.stylization.bands,
                 value.parse().ok().filter(|&b| b >= 2),
@@ -118,8 +121,8 @@ pub fn to_query(settings: &Settings, start: &StartOptions) -> String {
         pairs.push(format!("ambient={}", lighting.ambient));
     }
     let stylization = &settings.stylization;
-    if stylization.cel != defaults.stylization.cel {
-        pairs.push(format!("cel={}", u8::from(stylization.cel)));
+    if stylization.shading != defaults.stylization.shading {
+        pairs.push(format!("shading={}", stylization.shading.name()));
     }
     if stylization.bands != defaults.stylization.bands {
         pairs.push(format!("bands={}", stylization.bands));
@@ -171,14 +174,6 @@ fn edges(value: &str, current: EdgeSettings) -> Option<EdgeSettings> {
     })
 }
 
-fn boolean(value: &str) -> Option<bool> {
-    match value {
-        "1" | "true" | "on" => Some(true),
-        "0" | "false" | "off" => Some(false),
-        _ => None,
-    }
-}
-
 fn float(value: &str) -> Option<f32> {
     value.parse().ok().filter(|v: &f32| v.is_finite())
 }
@@ -216,7 +211,7 @@ mod tests {
     fn applies_known_parameters() {
         let (settings, start, warnings) = parse(concat!(
             "?seed=7&mode=walk&props=5&prop_seed=3",
-            "&light=0,1,-0.5&intensity=2&ambient=0.3&cel=off&bands=5",
+            "&light=0,1,-0.5&intensity=2&ambient=0.3&shading=lambert&bands=5",
             "&depth_edges=0.02,0.04&normal_edges=off&view=edges",
         ));
         assert!(warnings.is_empty(), "{warnings:?}");
@@ -232,7 +227,7 @@ mod tests {
         assert_eq!(settings.lighting.direction, [0.0, 1.0, -0.5]);
         assert_eq!(settings.lighting.intensity, 2.0);
         assert_eq!(settings.lighting.ambient, 0.3);
-        assert!(!settings.stylization.cel);
+        assert_eq!(settings.stylization.shading, Shading::Lambert);
         assert_eq!(settings.stylization.bands, 5);
         assert_eq!(
             settings.line_art.depth,
@@ -257,8 +252,8 @@ mod tests {
     fn warns_about_unknown_keys_and_bad_values_and_keeps_going() {
         let (settings, start, warnings) = parse(concat!(
             "seed=x&wat=1&mode=fly&light=1,2&ambient=NaN",
-            "&intensity=2&props=-1&cel=2&bands=1",
-            "&depth_edges=0.5,0.1&normal_edges=0.1&view=x",
+            "&intensity=2&props=-1&bands=1",
+            "&depth_edges=0.5,0.1&normal_edges=0.1&view=x&shading=x",
         ));
         assert_eq!(warnings.len(), 11, "{warnings:?}");
         assert_eq!(start, StartOptions::default());
@@ -273,7 +268,7 @@ mod tests {
     fn to_query_round_trips() {
         let query = concat!(
             "seed=9&mode=walk&props=0&prop_seed=4",
-            "&light=0.25,1,0&ambient=0.05&cel=0&bands=4",
+            "&light=0.25,1,0&ambient=0.05&shading=lambert&bands=4",
             "&depth_edges=0.02,0.04&normal_edges=off&view=normals",
         );
         let (settings, start, _) = parse(query);
@@ -284,6 +279,7 @@ mod tests {
         assert_eq!(start_again, start);
         assert_eq!(again.lighting.direction, settings.lighting.direction);
         assert_eq!(again.lighting.ambient, settings.lighting.ambient);
+        assert_eq!(again.stylization.shading, settings.stylization.shading);
         assert_eq!(again.line_art.depth, settings.line_art.depth);
         assert_eq!(again.line_art.normals, settings.line_art.normals);
         assert_eq!(again.debug.view, settings.debug.view);

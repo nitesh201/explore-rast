@@ -69,9 +69,10 @@ they are in the URL (see [Configure a run](#configure-a-run)).
   and resets the player to spawn. Generating a layout also resets the player.
 - **Lighting** adjusts light direction, intensity, and ambient. **Colors** sets
   wall, floor, and background colors (linear RGB; output uses an sRGB view).
-  **Stylization** toggles monochrome cel shading (on by default): diffuse light
-  snaps to evenly spaced **Bands** (2–6), surface colors are ignored, and the
-  background turns gray.
+  **Stylization** picks the **Shading** mode: **lambert** (diffuse light times
+  surface color) or **cel** (the default), monochrome cel shading where diffuse
+  light snaps to evenly spaced **Bands** (2–6), surface colors are ignored, and
+  the background turns gray.
   **Line art** draws black lines found by Canny edge detection on two
   sources: depth jumps give silhouettes and normal changes give creases (wall
   corners, cube edges). Each source has its own toggle and Low/High hysteresis
@@ -104,7 +105,7 @@ Query parameters set the starting state, e.g.
 | `props=N`, `prop_seed=N` | Prop count (default 30) and the seed to scatter them from (default: `seed`) |
 | `light=x,y,z` | Direction toward the light |
 | `intensity=F`, `ambient=F` | Light intensity and ambient level |
-| `cel=0\|1`, `bands=N` | Monochrome cel shading and its band count (N ≥ 2) |
+| `shading=lambert\|cel`, `bands=N` | Shading mode, and the cel band count (N ≥ 2) |
 | `depth_edges=off\|L,H`, `normal_edges=off\|L,H` | Turn a line-art source off, or set its Low/High thresholds (0 < L ≤ H) |
 | `view=shaded\|edges\|depth\|normals` | Final image or a debug view |
 
@@ -168,6 +169,13 @@ geometry, and passes directly. Common changes:
   `uniform_layouts_match_wgsl` test fails until sizes and offsets agree. To make
   it reproducible from links, add it to `apply_query` and `to_query` in
   `src/config.rs`.
+  Fields are named scalars and vectors; a scalar after a `vec3` fills its fourth
+  slot, and the explicit `_padding` rounds the size up to 16 bytes.
+- **Add a shading mode.** Add a `Shading` variant (and to `ALL`, with a `name`)
+  in `src/settings.rs`, a `SHADING_<NAME>` constant equal to its `index` and a
+  `case` in `fs_main` in `src/shaders/scene.wgsl`, and a hint in the
+  `stylization` panel. The `shading_constants_match_wgsl` test checks the
+  constants; the URL and UI pick the mode up from `ALL`.
 - **Add a screen-space pass.** Write a fragment entry point in
   `src/shaders/post.wgsl`, add a row to `PASSES` in `src/render/post.rs`
   naming its input and output `Target`s, and add a `Target` variant (binding,
@@ -199,7 +207,8 @@ Native unit tests cover repeatable and connected generation across 100 seeds,
 map boundaries and spawn protection, collision and wall sliding, movement speed
 and heading, mesh winding, camera bounds, WebGPU projection conventions, URL
 parameter parsing, and WGSL: every shader must parse and validate, and every
-uniform struct must match its WGSL counterpart's size and field offsets.
+uniform struct must match its WGSL counterpart's size and field offsets, and the
+shading-mode constants must match `Shading`.
 The WASM checks compile the actual application; native checks alone do not.
 
 `scripts/smoke.sh` builds, serves `dist/` on a free local port, and loads the

@@ -1,5 +1,5 @@
 //! One function per settings group (see `settings`); each draws that group's widgets.
-use crate::settings::{Debug, EdgeSettings, Lighting, LineArt, Look, Stylization, View};
+use crate::settings::{Debug, EdgeSettings, Lighting, LineArt, Look, Shading, Stylization, View};
 
 pub fn lighting(ui: &mut egui::Ui, lighting: &mut Lighting) {
     ui.label("Direction toward light");
@@ -25,11 +25,21 @@ pub fn look(ui: &mut egui::Ui, look: &mut Look) {
 }
 
 pub fn stylization(ui: &mut egui::Ui, stylization: &mut Stylization) {
-    ui.checkbox(&mut stylization.cel, "Cel shading (monochrome)");
-    ui.add_enabled(
-        stylization.cel,
-        egui::Slider::new(&mut stylization.bands, 2..=6).text("Bands"),
-    );
+    ui.horizontal(|ui| {
+        ui.label("Shading");
+        for shading in Shading::ALL {
+            ui.selectable_value(&mut stylization.shading, shading, shading.name());
+        }
+    });
+    match stylization.shading {
+        Shading::Lambert => {
+            ui.small("Diffuse light times surface color");
+        }
+        Shading::Cel => {
+            ui.small("Monochrome: light snapped to bands, colors ignored");
+            ui.add(egui::Slider::new(&mut stylization.bands, 2..=6).text("Bands"));
+        }
+    }
 }
 
 pub fn line_art(ui: &mut egui::Ui, line_art: &mut LineArt) {

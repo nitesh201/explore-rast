@@ -9,20 +9,21 @@ use crate::{
     settings::{Lighting, LineArt, Stylization, View},
 };
 
-/// `SceneUniforms` in scene.wgsl.
+/// `SceneUniforms` in scene.wgsl; field meanings are documented there.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct SceneUniforms {
     pub view_projection: [[f32; 4]; 4],
     pub model: [[f32; 4]; 4],
-    /// rgb = surface color, a unused.
-    pub color: [f32; 4],
-    /// xyz = direction toward the light, w = intensity.
-    pub light: [f32; 4],
-    /// x = ambient.
-    pub params: [f32; 4],
-    /// x = cel shading on (1) or off (0), y = band count.
-    pub shading: [u32; 4],
+    pub color: [f32; 3],
+    pub ambient: f32,
+    pub light_direction: [f32; 3],
+    pub light_intensity: f32,
+    /// `Shading::index`.
+    pub shading: u32,
+    pub bands: u32,
+    /// Rounds the size up to WGSL's 16-byte struct alignment; not in the WGSL.
+    pub _padding: [u32; 2],
 }
 
 impl SceneUniforms {
@@ -33,14 +34,16 @@ impl SceneUniforms {
         lighting: &Lighting,
         stylization: &Stylization,
     ) -> Self {
-        let [x, y, z] = lighting.direction;
         Self {
             view_projection: view_projection.to_cols_array_2d(),
             model: model.to_cols_array_2d(),
-            color: [color[0], color[1], color[2], 1.0],
-            light: [x, y, z, lighting.intensity],
-            params: [lighting.ambient, 0.0, 0.0, 0.0],
-            shading: [u32::from(stylization.cel), stylization.bands.max(2), 0, 0],
+            color,
+            ambient: lighting.ambient,
+            light_direction: lighting.direction,
+            light_intensity: lighting.intensity,
+            shading: stylization.shading.index(),
+            bands: stylization.bands.max(2),
+            _padding: [0; 2],
         }
     }
 }
@@ -134,9 +137,11 @@ mod tests {
                 view_projection,
                 model,
                 color,
-                light,
-                params,
+                ambient,
+                light_direction,
+                light_intensity,
                 shading,
+                bands,
             }),
             layout!(PostUniforms {
                 depth_range,
@@ -165,6 +170,37 @@ mod tests {
                 }
             }
             assert!(found, "no WGSL struct named {name}");
+        }
+    }
+
+    #[test]
+    fn shading_constants_match_wgsl() {
+        use crate::settings::Shading;
+        let shaders = shaders();
+        let (_, module) = shaders
+            .iter()
+            .find(|(file, _)| file == "scene.wgsl")
+            .expect("scene.wgsl");
+        let wgsl: Vec<(String, u32)> = module
+            .constants
+            .iter()
+            .filter_map(|(_, constant)| {
+                let name = constant.name.as_deref()?.strip_prefix("SHADING_")?;
+                let naga::Expression::Literal(naga::Literal::U32(value)) =
+                    module.global_expressions[constant.init]
+                else {
+                    panic!("SHADING_{name} is not a u32 literal");
+                };
+                Some((name.to_lowercase(), value))
+            })
+            .collect();
+        let rust: Vec<(String, u32)> = Shading::ALL
+            .iter()
+            .map(|s| (s.name().to_owned(), s.index()))
+            .collect();
+        assert_eq!(wgsl, rust, "SHADING_* constants in scene.wgsl vs Shading");
+        for (i, shading) in Shading::ALL.iter().enumerate() {
+            assert_eq!(shading.index() as usize, i, "Shading::ALL order");
         }
     }
 }
