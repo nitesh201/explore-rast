@@ -3,7 +3,7 @@ use winit::window::Window;
 
 use crate::{
     input,
-    scene::{Scene, camera::Camera},
+    scene::{Scene, Stage},
     world::{SIZE, World},
 };
 
@@ -35,6 +35,27 @@ impl Editor {
 
     pub fn show(&mut self, ui: &mut egui::Ui, window: &Window, scene: &mut Scene) {
         ui.horizontal(|ui| {
+            ui.label("Stage");
+            for stage in Stage::ALL {
+                if ui
+                    .selectable_label(scene.stage == stage, stage.name())
+                    .clicked()
+                {
+                    scene.set_stage(stage);
+                }
+            }
+        });
+        if !scene.can_walk() {
+            ui.horizontal(|ui| {
+                if ui.button("Reset view").clicked() {
+                    scene.reset_camera();
+                }
+                ui.label("Left-drag to orbit · scroll to zoom");
+            });
+            ui.small("Smooth shapes for line art on curved silhouettes");
+            return;
+        }
+        ui.horizontal(|ui| {
             if ui.selectable_label(!scene.playing, "Edit").clicked() {
                 scene.playing = false;
                 scene.keys = [false; 4];
@@ -47,7 +68,7 @@ impl Editor {
                 input::capture_pointer(window);
             }
             if ui.button("Reset view").clicked() {
-                scene.camera = Camera::default();
+                scene.reset_camera();
                 scene.respawn();
             }
         });

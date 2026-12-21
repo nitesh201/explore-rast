@@ -3,7 +3,9 @@
 A small Rust/wgpu rendering testbed that runs in the browser through WebAssembly.
 It owns GPU initialization and frame submission, with egui overlaid for debugging.
 The scene is a seeded dungeon with a tile editor, an orbit camera for inspection,
-and a first-person walkthrough with wall collision.
+and a first-person walkthrough with wall collision; a second stage shows smooth
+curved shapes. Screen-space line art (Canny edges on depth and normals) is drawn
+in a configurable style: width, calligraphy, dashes, and wobble.
 
 The latest `main` runs at **https://nitesh201.github.io/explore-rast/** (Chrome
 with WebGPU). See [Deployment](#deployment).
@@ -46,11 +48,16 @@ they are in the URL (see [Configure a run](#configure-a-run)).
 
 ## Dungeon workshop
 
+- **Stage** switches between the **dungeon** and the **gallery**: a torus, a
+  torus knot, a rounded box (superellipsoid), and a bumpy sphere on a floor,
+  for line art on curved silhouettes. The gallery can only be orbited; the
+  editing and walking controls below apply to the dungeon.
 - **Generate** builds a reproducible 40 × 40 dungeon from the numeric seed.
   **Next seed** increments the seed and generates another layout. Fourteen
   rectangular rooms are connected by L-shaped corridors; rooms may overlap.
-- **Props** scatters that many random cubes, spheres, cylinders, and cones on
-  the floor (default 30); **Scatter** rerolls them. Props block movement but
+- **Props** scatters that many random shapes on the floor (default 30): cubes,
+  spheres, cylinders, and cones, plus the gallery's tori, knots, rounded boxes,
+  and blobs; **Scatter** rerolls them. Props block movement but
   never cut off floor: they stand only in open tiles, never next to each other
   or on spawn, and painting a wall beside one removes it. The map shows them as
   dots.
@@ -113,6 +120,7 @@ Query parameters set the starting state, e.g.
 
 | Parameter | Effect |
 | --- | --- |
+| `stage=dungeon\|gallery` | What is on stage (default dungeon); `mode=walk` is ignored in the gallery |
 | `seed=N` | Generate the dungeon from seed N (default 1) |
 | `mode=edit\|walk` | Start editing (default) or walking from spawn |
 | `props=N`, `prop_seed=N` | Prop count (default 30) and the seed to scatter them from (default: `seed`) |
@@ -142,9 +150,9 @@ edits are never encoded, since links regenerate from the seed.
 | `src/config.rs` | URL query parameters ↔ settings and start options |
 | `src/world/mod.rs` | Tile grid, seeded generation, editing rules, circle/wall collision |
 | `src/world/props.rs` | Prop types, placement rules, prop collision |
-| `src/scene/mod.rs` | Scene state: world, edit/walk mode, player movement |
+| `src/scene/mod.rs` | Scene state: stage, world, edit/walk mode, player movement |
 | `src/scene/camera.rs` | Orbit camera, projection, clip planes |
-| `src/scene/mesh.rs` | CPU meshes: walls, floor, props (`Geometry` with named index ranges) |
+| `src/scene/mesh.rs` | CPU meshes: walls, floor, props, gallery shapes (`Geometry` with named index ranges) |
 | `src/render/renderer.rs` | Device, canvas surface, resize, frame encoding and submission |
 | `src/render/scene_pass.rs` | Scene pipeline, mesh buffers, per-draw uniforms, draws (color + normals + depth) |
 | `src/render/post.rs` | Screen-space passes: `Target` (every offscreen texture) and the `PASSES` table |
@@ -157,8 +165,9 @@ edits are never encoded, since links regenerate from the seed.
 Each frame, the app forwards input to egui first, then runs the UI (which may
 edit the scene and settings), advances the player, and hands the scene, the
 settings, and the tessellated UI to the renderer. The renderer rebuilds changed
-geometry, writes uniforms, draws the scene with depth testing, draws egui,
-submits, and presents. It never mutates the scene.
+geometry, writes uniforms, draws the scene with depth testing, runs the
+screen-space passes, draws egui, submits, and presents. It never mutates the
+scene.
 Recoverable surface problems recreate/reconfigure the surface; fatal GPU errors
 stop drawing and show the first error with a reload instruction.
 
@@ -223,18 +232,19 @@ scripts/smoke.sh
 
 Native unit tests cover repeatable and connected generation across 100 seeds,
 map boundaries and spawn protection, collision and wall sliding, movement speed
-and heading, mesh winding, camera bounds, WebGPU projection conventions, URL
-parameter parsing, and WGSL: every shader must parse and validate, and every
-uniform struct must match its WGSL counterpart's size and field offsets, the
+and heading, mesh winding and closed gallery shapes, stage switching, camera
+bounds, WebGPU projection conventions, URL parameter parsing, and WGSL: every
+shader must parse and validate, every uniform struct must match its WGSL counterpart's size and field offsets, the
 shading-mode and view constants must match their Rust enums, and the default
 line style must draw plain lines.
 The WASM checks compile the actual application; native checks alone do not.
 
 `scripts/smoke.sh` builds, serves `dist/` on a free local port, and loads the
 app in headless Chrome with WebGPU for each case (default: one per mode and
-debug view, plus styled lines). It waits for rendered frames, fails on startup messages or console
-errors, and saves screenshots to `target/smoke/`. This catches WGSL that naga accepts but Chrome's
-compiler rejects. Pass `name='query'` arguments for other configurations,
+debug view, plus styled lines and the gallery). It waits for rendered frames,
+fails on startup messages or console errors, and saves screenshots to
+`target/smoke/`. This catches WGSL that naga accepts but Chrome's compiler
+rejects. Pass `name='query'` arguments for other configurations,
 `--no-build` to reuse `dist/`, and set `CHROME` if Chrome is not in
 `/Applications`. It runs where Chrome and the GPU are (the Mac), and needs
 Python 3, curl, and Node.js 22+ (no npm packages).
@@ -245,8 +255,9 @@ wall/spawn protection. Enter Walk and check movement, looking, corner collision,
 wall sliding, Esc, and resetting to spawn. Check that typing a seed does not move
 the player and that switching tabs clears held movement. Also verify orbit/zoom,
 lighting controls, UI input capture, resize, Retina scaling (including display
-changes), and a rebuild/refresh through the SSH tunnel. Open DevTools and check
-for GPU errors.
+changes), and a rebuild/refresh through the SSH tunnel. Switch stages and check
+that the gallery orbits around its shapes and that walking is unavailable there.
+Open DevTools and check for GPU errors.
 Also verify a WebGPU-disabled browser shows a useful message instead of a blank
 page. The presence of Chrome alone does not guarantee an available GPU adapter;
 check hardware acceleration and `chrome://gpu` if startup fails.

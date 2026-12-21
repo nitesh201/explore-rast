@@ -9,7 +9,29 @@ use crate::world::{World, props::DEFAULT_PROPS};
 use camera::{Camera, projection};
 use glam::{Mat4, Vec2, Vec3};
 
+/// What is on stage: the editable dungeon, or a gallery of smooth shapes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Stage {
+    #[default]
+    Dungeon,
+    /// Curved shapes on a floor, for line art on smooth silhouettes. Orbit only.
+    Gallery,
+}
+
+impl Stage {
+    pub const ALL: [Stage; 2] = [Stage::Dungeon, Stage::Gallery];
+
+    /// URL and UI name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Stage::Dungeon => "dungeon",
+            Stage::Gallery => "gallery",
+        }
+    }
+}
+
 pub struct Scene {
+    pub stage: Stage,
     pub camera: Camera,
     pub world: World,
     pub playing: bool,
@@ -30,6 +52,7 @@ impl Scene {
         let world = World::generate(seed, props);
         let position = world.spawn;
         Self {
+            stage: Stage::Dungeon,
             camera: Camera::default(),
             world,
             playing: false,
@@ -47,6 +70,31 @@ impl Scene {
         self.respawn();
     }
 
+    /// Switches what is shown. The camera returns to the stage's view, walking stops,
+    /// and the geometry is rebuilt (the world's revision changes).
+    pub fn set_stage(&mut self, stage: Stage) {
+        if stage == self.stage {
+            return;
+        }
+        self.stage = stage;
+        self.world.revision = self.world.revision.wrapping_add(1);
+        self.playing = false;
+        self.keys = [false; 4];
+        self.reset_camera();
+    }
+
+    pub fn reset_camera(&mut self) {
+        self.camera = match self.stage {
+            Stage::Dungeon => Camera::default(),
+            Stage::Gallery => Camera::gallery(),
+        };
+    }
+
+    /// Only the dungeon can be walked.
+    pub fn can_walk(&self) -> bool {
+        self.stage == Stage::Dungeon
+    }
+
     pub fn respawn(&mut self) {
         self.position = self.world.spawn;
         self.yaw = 0.0;
@@ -60,6 +108,14 @@ impl Scene {
             self.pitch = (self.pitch - delta[1] * 0.005).clamp(-1.45, 1.45);
         } else {
             self.camera.orbit(delta);
+        }
+    }
+
+    /// The stage's triangles, for drawing.
+    pub fn geometry(&self) -> mesh::Geometry {
+        match self.stage {
+            Stage::Dungeon => mesh::geometry(&self.world),
+            Stage::Gallery => mesh::gallery(),
         }
     }
 
@@ -121,6 +177,33 @@ mod tests {
         assert!((scene.position.x - 20.3).abs() < 1e-4);
         assert!((scene.position.y - 20.0).abs() < 1e-4);
         assert!(scene.view_projection(1.0).is_finite());
+    }
+
+    #[test]
+    fn switching_stage_rebuilds_and_stops_walking() {
+        let mut scene = Scene {
+            playing: true,
+            ..Scene::default()
+        };
+        let revision = scene.world.revision;
+        let dungeon_triangles = scene.geometry().indices.len();
+        scene.set_stage(Stage::Gallery);
+        assert!(!scene.playing && !scene.can_walk());
+        assert_ne!(scene.world.revision, revision);
+        assert_ne!(scene.geometry().indices.len(), dungeon_triangles);
+        let looking = scene
+            .view_projection(1.0)
+            .project_point3(Vec3::new(0.0, 0.9, 0.0));
+        assert!(
+            looking.x.abs() < 1e-4 && looking.y.abs() < 1e-4,
+            "faces the shapes"
+        );
+        let revision = scene.world.revision;
+        scene.set_stage(Stage::Gallery);
+        assert_eq!(scene.world.revision, revision, "no change, no rebuild");
+        scene.set_stage(Stage::Dungeon);
+        assert!(scene.can_walk());
+        assert_eq!(scene.geometry().indices.len(), dungeon_triangles);
     }
 
     #[test]
