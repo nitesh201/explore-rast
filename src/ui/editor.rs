@@ -75,6 +75,7 @@ impl Editor {
                 Stage::City => {
                     "Stepped towers on a street grid: creases at many scales, long lines"
                 }
+                Stage::Forest => "Branching trees and conifers: many thin, overlapping silhouettes",
                 _ => "Smooth shapes for line art on curved silhouettes",
             });
             return;

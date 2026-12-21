@@ -69,6 +69,16 @@ impl Camera {
         }
     }
 
+    /// Low among the trees.
+    pub fn forest() -> Self {
+        Self {
+            yaw: 0.4,
+            pitch: 0.3,
+            distance: 34.0,
+            target: Vec3::new(0.0, 1.5, 0.0),
+        }
+    }
+
     pub fn orbit(&mut self, delta: [f32; 2]) {
         self.yaw -= delta[0] * 0.008;
         self.pitch = (self.pitch + delta[1] * 0.008).clamp(-1.4, 1.4);
