@@ -75,6 +75,9 @@ impl DebugUi {
                         panels::lighting(ui, &mut settings.lighting)
                     });
                     ui.collapsing("Colors", |ui| panels::look(ui, &mut settings.look));
+                    ui.collapsing("Stylization", |ui| {
+                        panels::stylization(ui, &mut settings.stylization);
+                    });
                     ui.collapsing("Diagnostics", |ui| {
                         panels::diagnostics(ui, self.frame_seconds, resolution, adapter);
                     });

@@ -10,6 +10,20 @@
 pub struct Settings {
     pub lighting: Lighting,
     pub look: Look,
+    pub stylization: Stylization,
+}
+
+impl Settings {
+    /// The color the scene is cleared to: the background, gray under monochrome
+    /// cel shading (linear-light luminance, Rec. 709 weights).
+    pub fn clear_color(&self) -> [f32; 3] {
+        let [r, g, b] = self.look.background;
+        if self.stylization.cel {
+            [0.2126 * r + 0.7152 * g + 0.0722 * b; 3]
+        } else {
+            [r, g, b]
+        }
+    }
 }
 
 pub struct Lighting {
@@ -43,6 +57,23 @@ impl Default for Look {
             wall_color: [0.85, 0.35, 0.16],
             floor_color: [0.3, 0.36, 0.42],
             background: [0.035, 0.05, 0.08],
+        }
+    }
+}
+
+/// Non-photorealistic shading.
+pub struct Stylization {
+    /// Monochrome cel shading: lighting snapped to bands, surface colors ignored.
+    pub cel: bool,
+    /// Number of light levels, from unlit to fully lit (at least 2).
+    pub bands: u32,
+}
+
+impl Default for Stylization {
+    fn default() -> Self {
+        Self {
+            cel: true,
+            bands: 3,
         }
     }
 }

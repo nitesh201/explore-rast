@@ -181,8 +181,13 @@ impl ScenePass {
             [1.0; 3],
         ];
         for (buffer, color) in self.uniforms.iter().zip(colors) {
-            let uniforms =
-                SceneUniforms::new(view_projection, Mat4::IDENTITY, color, &settings.lighting);
+            let uniforms = SceneUniforms::new(
+                view_projection,
+                Mat4::IDENTITY,
+                color,
+                &settings.lighting,
+                &settings.stylization,
+            );
             queue.write_buffer(buffer, 0, bytemuck::bytes_of(&uniforms));
         }
     }

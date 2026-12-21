@@ -4,7 +4,7 @@
 
 use glam::Mat4;
 
-use crate::settings::Lighting;
+use crate::settings::{Lighting, Stylization};
 
 /// `SceneUniforms` in scene.wgsl.
 #[repr(C)]
@@ -18,10 +18,18 @@ pub struct SceneUniforms {
     pub light: [f32; 4],
     /// x = ambient.
     pub params: [f32; 4],
+    /// x = cel shading on (1) or off (0), y = band count.
+    pub shading: [u32; 4],
 }
 
 impl SceneUniforms {
-    pub fn new(view_projection: Mat4, model: Mat4, color: [f32; 3], lighting: &Lighting) -> Self {
+    pub fn new(
+        view_projection: Mat4,
+        model: Mat4,
+        color: [f32; 3],
+        lighting: &Lighting,
+        stylization: &Stylization,
+    ) -> Self {
         let [x, y, z] = lighting.direction;
         Self {
             view_projection: view_projection.to_cols_array_2d(),
@@ -29,6 +37,7 @@ impl SceneUniforms {
             color: [color[0], color[1], color[2], 1.0],
             light: [x, y, z, lighting.intensity],
             params: [lighting.ambient, 0.0, 0.0, 0.0],
+            shading: [u32::from(stylization.cel), stylization.bands.max(2), 0, 0],
         }
     }
 }
@@ -89,6 +98,7 @@ mod tests {
             color,
             light,
             params,
+            shading,
         })];
         let shaders = shaders();
         for (name, size, fields) in rust {

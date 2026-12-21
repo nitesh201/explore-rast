@@ -183,7 +183,7 @@ impl Renderer {
         );
         // Future compute work can be encoded here, before the scene render pass.
         self.scene_pass
-            .encode(&mut encoder, &view, &self.depth, settings.look.background);
+            .encode(&mut encoder, &view, &self.depth, settings.clear_color());
         {
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("debug UI pass"),

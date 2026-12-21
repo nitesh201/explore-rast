@@ -1,5 +1,5 @@
 //! One function per settings group (see `settings`); each draws that group's widgets.
-use crate::settings::{Lighting, Look};
+use crate::settings::{Lighting, Look, Stylization};
 
 pub fn lighting(ui: &mut egui::Ui, lighting: &mut Lighting) {
     ui.label("Direction toward light");
@@ -22,6 +22,14 @@ pub fn look(ui: &mut egui::Ui, look: &mut Look) {
             ui.label(label);
         });
     }
+}
+
+pub fn stylization(ui: &mut egui::Ui, stylization: &mut Stylization) {
+    ui.checkbox(&mut stylization.cel, "Cel shading (monochrome)");
+    ui.add_enabled(
+        stylization.cel,
+        egui::Slider::new(&mut stylization.bands, 2..=6).text("Bands"),
+    );
 }
 
 pub fn diagnostics(ui: &mut egui::Ui, frame_seconds: f32, resolution: [u32; 2], adapter: &str) {

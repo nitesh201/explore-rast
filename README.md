@@ -66,6 +66,9 @@ they are in the URL (see [Configure a run](#configure-a-run)).
   and resets the player to spawn. Generating a layout also resets the player.
 - **Lighting** adjusts light direction, intensity, and ambient. **Colors** sets
   wall, floor, and background colors (linear RGB; output uses an sRGB view).
+  **Stylization** toggles monochrome cel shading (on by default): diffuse light
+  snaps to evenly spaced **Bands** (2–6), surface colors are ignored, and the
+  background turns gray.
   **Diagnostics** shows smoothed browser frame timings (not GPU timings), the
   canvas size, and the adapter.
 - **Link to this setup** writes the seed, mode, and configurable settings into
@@ -91,6 +94,7 @@ Query parameters set the starting state, e.g.
 | `props=N`, `prop_seed=N` | Prop count (default 30) and the seed to scatter them from (default: `seed`) |
 | `light=x,y,z` | Direction toward the light |
 | `intensity=F`, `ambient=F` | Light intensity and ambient level |
+| `cel=0\|1`, `bands=N` | Monochrome cel shading and its band count (N ≥ 2) |
 
 Unknown parameters and bad values are reported as console warnings and ignored.
 Parameters are a chosen subset of `Settings`, defined in `src/config.rs`; tile
@@ -103,7 +107,7 @@ edits are never encoded, since links regenerate from the seed.
 | `src/main.rs` | Browser entry point and panic reporting |
 | `src/app.rs` | Canvas/window lifecycle, async startup, event routing, frame order |
 | `src/input.rs` | Keys, Esc, orbit drags and zoom, Walk-mode mouse look and pointer capture |
-| `src/settings.rs` | Every runtime tunable, grouped (`Lighting`, `Look`), with defaults |
+| `src/settings.rs` | Every runtime tunable, grouped (`Lighting`, `Look`, `Stylization`), with defaults |
 | `src/config.rs` | URL query parameters ↔ settings and start options |
 | `src/world/mod.rs` | Tile grid, seeded generation, editing rules, circle/wall collision |
 | `src/world/props.rs` | Prop types, placement rules, prop collision |
@@ -113,7 +117,7 @@ edits are never encoded, since links regenerate from the seed.
 | `src/render/renderer.rs` | Device, canvas surface, resize, frame encoding and submission |
 | `src/render/scene_pass.rs` | Scene pipeline, mesh buffers, per-draw uniforms, draws |
 | `src/render/uniforms.rs` | CPU mirrors of WGSL uniform structs (tested against the WGSL) |
-| `src/shaders/` | WGSL; `scene.wgsl` transforms and lights the world |
+| `src/shaders/` | WGSL; `scene.wgsl` transforms and lights (or cel-shades) the world |
 | `src/ui/` | Debug window: `editor.rs` (modes, seed, map), `panels.rs` (one per settings group) |
 | `scripts/smoke.sh` | Headless-Chrome browser check (see Checks) |
 | `index.html` | Canvas, loading/error message, minimal browser shell |

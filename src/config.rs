@@ -56,6 +56,11 @@ pub fn apply_query(query: &str, settings: &mut Settings, start: &mut StartOption
             "props" => set(&mut start.props, value.parse().ok()),
             "prop_seed" => set(&mut start.prop_seed, value.parse().ok().map(Some)),
             "light" => set(&mut settings.lighting.direction, floats(value)),
+            "cel" => set(&mut settings.stylization.cel, boolean(value)),
+            "bands" => set(
+                &mut settings.stylization.bands,
+                value.parse().ok().filter(|&b| b >= 2),
+            ),
             "intensity" => set(&mut settings.lighting.intensity, float(value)),
             "ambient" => set(&mut settings.lighting.ambient, float(value)),
             _ => {
@@ -97,11 +102,26 @@ pub fn to_query(settings: &Settings, start: &StartOptions) -> String {
     if lighting.ambient != defaults.lighting.ambient {
         pairs.push(format!("ambient={}", lighting.ambient));
     }
+    let stylization = &settings.stylization;
+    if stylization.cel != defaults.stylization.cel {
+        pairs.push(format!("cel={}", u8::from(stylization.cel)));
+    }
+    if stylization.bands != defaults.stylization.bands {
+        pairs.push(format!("bands={}", stylization.bands));
+    }
     pairs.join("&")
 }
 
 fn set<T>(target: &mut T, value: Option<T>) -> bool {
     value.map(|value| *target = value).is_some()
+}
+
+fn boolean(value: &str) -> Option<bool> {
+    match value {
+        "1" | "true" | "on" => Some(true),
+        "0" | "false" | "off" => Some(false),
+        _ => None,
+    }
 }
 
 fn float(value: &str) -> Option<f32> {
@@ -139,8 +159,10 @@ mod tests {
 
     #[test]
     fn applies_known_parameters() {
-        let (settings, start, warnings) =
-            parse("?seed=7&mode=walk&props=5&prop_seed=3&light=0,1,-0.5&intensity=2&ambient=0.3");
+        let (settings, start, warnings) = parse(concat!(
+            "?seed=7&mode=walk&props=5&prop_seed=3",
+            "&light=0,1,-0.5&intensity=2&ambient=0.3&cel=off&bands=5",
+        ));
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(
             start,
@@ -154,13 +176,17 @@ mod tests {
         assert_eq!(settings.lighting.direction, [0.0, 1.0, -0.5]);
         assert_eq!(settings.lighting.intensity, 2.0);
         assert_eq!(settings.lighting.ambient, 0.3);
+        assert!(!settings.stylization.cel);
+        assert_eq!(settings.stylization.bands, 5);
     }
 
     #[test]
     fn warns_about_unknown_keys_and_bad_values_and_keeps_going() {
-        let (settings, start, warnings) =
-            parse("seed=x&wat=1&mode=fly&light=1,2&ambient=NaN&intensity=2&props=-1");
-        assert_eq!(warnings.len(), 6, "{warnings:?}");
+        let (settings, start, warnings) = parse(concat!(
+            "seed=x&wat=1&mode=fly&light=1,2&ambient=NaN",
+            "&intensity=2&props=-1&cel=2&bands=1",
+        ));
+        assert_eq!(warnings.len(), 8, "{warnings:?}");
         assert_eq!(start, StartOptions::default());
         assert_eq!(
             settings.lighting.direction,
@@ -171,13 +197,13 @@ mod tests {
 
     #[test]
     fn to_query_round_trips() {
-        let (settings, start, _) =
-            parse("seed=9&mode=walk&props=0&prop_seed=4&light=0.25,1,0&ambient=0.05");
-        let query = to_query(&settings, &start);
-        assert_eq!(
-            query,
-            "seed=9&mode=walk&props=0&prop_seed=4&light=0.25,1,0&ambient=0.05"
+        let query = concat!(
+            "seed=9&mode=walk&props=0&prop_seed=4",
+            "&light=0.25,1,0&ambient=0.05&cel=0&bands=4",
         );
+        let (settings, start, _) = parse(query);
+        assert_eq!(to_query(&settings, &start), query);
+        let query = to_query(&settings, &start);
         let (again, start_again, warnings) = parse(&query);
         assert!(warnings.is_empty());
         assert_eq!(start_again, start);
