@@ -17,17 +17,15 @@ pub struct Editor {
     last_tile: Option<(usize, usize)>,
 }
 
-impl Default for Editor {
-    fn default() -> Self {
+impl Editor {
+    pub fn new(seed: u32) -> Self {
         Self {
-            seed: 1,
+            seed,
             brush: Brush::Floor,
             last_tile: None,
         }
     }
-}
 
-impl Editor {
     pub fn show(&mut self, ui: &mut egui::Ui, scene: &mut Scene) {
         ui.horizontal(|ui| {
             if ui.selectable_label(!scene.playing, "Edit").clicked() {

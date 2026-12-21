@@ -8,6 +8,8 @@ pub const PLAYER_RADIUS: f32 = 0.22;
 pub struct World {
     floors: Vec<bool>,
     pub spawn: Vec2,
+    /// The seed this layout was generated from; edits do not change it.
+    pub seed: u32,
     pub revision: u64,
 }
 
@@ -22,6 +24,7 @@ impl World {
         let mut world = Self {
             floors: vec![false; SIZE * SIZE],
             spawn: Vec2::ZERO,
+            seed,
             revision: 0,
         };
         let mut previous = None;
@@ -151,6 +154,7 @@ mod tests {
         let mut world = World {
             floors: vec![false; SIZE * SIZE],
             spawn: Vec2::new(2.5, 2.5),
+            seed: 0,
             revision: 0,
         };
         for z in 1..8 {

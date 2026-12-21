@@ -21,7 +21,13 @@ pub struct Scene {
 
 impl Default for Scene {
     fn default() -> Self {
-        let world = World::generate(1);
+        Self::new(1)
+    }
+}
+
+impl Scene {
+    pub fn new(seed: u32) -> Self {
+        let world = World::generate(seed);
         let position = world.spawn;
         Self {
             camera: Camera::default(),
@@ -33,9 +39,7 @@ impl Default for Scene {
             keys: [false; 4],
         }
     }
-}
 
-impl Scene {
     pub fn regenerate(&mut self, seed: u32) {
         let revision = self.world.revision.wrapping_add(1);
         self.world = World::generate(seed);

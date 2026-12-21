@@ -14,6 +14,7 @@ use winit::{
 };
 
 use crate::{
+    config::{self, Mode, StartOptions},
     input::{Input, UiCapture},
     render::Renderer,
     scene::Scene,
@@ -146,15 +147,17 @@ impl ApplicationHandler<UserEvent> for App {
                     .window
                     .as_ref()
                     .expect("window created before GPU initialization");
+                let (scene, settings) = configured_start();
                 let ui = DebugUi::new(
                     window,
                     renderer.device.limits().max_texture_dimension_2d as usize,
+                    scene.world.seed,
                 );
                 self.running = Some(Running {
                     renderer,
                     ui,
-                    scene: Scene::default(),
-                    settings: Settings::default(),
+                    scene,
+                    settings,
                     last_frame: Instant::now(),
                 });
                 if !FAILED.get() {
@@ -236,6 +239,24 @@ impl ApplicationHandler<UserEvent> for App {
             ),
         }
     }
+}
+
+/// Scene and settings as requested by the page URL (see `config`).
+fn configured_start() -> (Scene, Settings) {
+    let query = web_sys::window()
+        .and_then(|w| w.location().search().ok())
+        .unwrap_or_default();
+    let mut settings = Settings::default();
+    let mut start = StartOptions::default();
+    for warning in config::apply_query(&query, &mut settings, &mut start) {
+        web_sys::console::warn_1(&warning.into());
+    }
+    let mut scene = Scene::new(start.seed);
+    if start.mode == Mode::Walk {
+        scene.respawn();
+        scene.playing = true;
+    }
+    (scene, settings)
 }
 
 fn fit_canvas(window: &Window, max_dimension: u32) {

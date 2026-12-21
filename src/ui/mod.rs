@@ -4,7 +4,11 @@ mod panels;
 
 use winit::window::Window;
 
-use crate::{scene::Scene, settings::Settings};
+use crate::{
+    config::{self, Mode, StartOptions},
+    scene::Scene,
+    settings::Settings,
+};
 use editor::Editor;
 
 /// One frame of UI, ready for the renderer to upload and draw.
@@ -22,7 +26,7 @@ pub struct DebugUi {
 }
 
 impl DebugUi {
-    pub fn new(window: &Window, max_texture_side: usize) -> Self {
+    pub fn new(window: &Window, max_texture_side: usize, seed: u32) -> Self {
         let context = egui::Context::default();
         let input = egui_winit::State::new(
             context.clone(),
@@ -36,7 +40,7 @@ impl DebugUi {
             context,
             input,
             frame_seconds: 1.0 / 60.0,
-            editor: Editor::default(),
+            editor: Editor::new(seed),
         }
     }
 
@@ -60,6 +64,12 @@ impl DebugUi {
                 .vscroll(true)
                 .show(root.ctx(), |ui| {
                     self.editor.show(ui, scene);
+                    ui.horizontal(|ui| {
+                        if ui.button("Link to this setup").clicked() {
+                            link_to_setup(scene, settings);
+                        }
+                        ui.small("puts it in the address bar");
+                    });
                     ui.collapsing("Lighting", |ui| {
                         panels::lighting(ui, &mut settings.lighting)
                     });
@@ -82,5 +92,22 @@ impl DebugUi {
             textures_delta: output.textures_delta,
             pixels_per_point: output.pixels_per_point,
         }
+    }
+}
+
+/// Rewrites the address bar so reloading or sharing the URL starts this setup.
+/// Manual tile edits are not included: the link regenerates from the seed.
+fn link_to_setup(scene: &Scene, settings: &Settings) {
+    let start = StartOptions {
+        seed: scene.world.seed,
+        mode: if scene.playing {
+            Mode::Walk
+        } else {
+            Mode::Edit
+        },
+    };
+    let url = format!("?{}", config::to_query(settings, &start));
+    if let Some(history) = web_sys::window().and_then(|w| w.history().ok()) {
+        let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&url));
     }
 }

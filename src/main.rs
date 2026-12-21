@@ -1,3 +1,4 @@
+mod config;
 mod render;
 mod scene;
 mod settings;

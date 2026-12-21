@@ -1,0 +1,172 @@
+//! Run configuration from the page URL, e.g. `?seed=7&mode=walk&ambient=0.3`.
+//!
+//! Only a chosen subset of the state is configurable; extend `apply_query` and
+//! `to_query` together when a new tunable is worth reproducing from a link. Unknown
+//! keys and bad values produce warnings and are otherwise ignored.
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+
+use crate::settings::Settings;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mode {
+    Edit,
+    Walk,
+}
+
+/// State that only matters when the app starts.
+#[derive(Debug, PartialEq)]
+pub struct StartOptions {
+    pub seed: u32,
+    pub mode: Mode,
+}
+
+impl Default for StartOptions {
+    fn default() -> Self {
+        Self {
+            seed: 1,
+            mode: Mode::Edit,
+        }
+    }
+}
+
+/// Applies `key=value` pairs from `query` (with or without a leading `?`).
+/// Returns one warning per pair that was not applied.
+pub fn apply_query(query: &str, settings: &mut Settings, start: &mut StartOptions) -> Vec<String> {
+    let mut warnings = Vec::new();
+    for pair in query.trim_start_matches('?').split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let applied = match key {
+            "seed" => set(&mut start.seed, value.parse().ok()),
+            "mode" => set(
+                &mut start.mode,
+                match value {
+                    "edit" => Some(Mode::Edit),
+                    "walk" => Some(Mode::Walk),
+                    _ => None,
+                },
+            ),
+            "light" => set(&mut settings.lighting.direction, floats(value)),
+            "intensity" => set(&mut settings.lighting.intensity, float(value)),
+            "ambient" => set(&mut settings.lighting.ambient, float(value)),
+            _ => {
+                warnings.push(format!("unknown URL parameter `{key}`"));
+                continue;
+            }
+        };
+        if !applied {
+            warnings.push(format!(
+                "ignored URL parameter `{key}`: bad value `{value}`"
+            ));
+        }
+    }
+    warnings
+}
+
+/// The query that reproduces the configurable part of the current state. Values
+/// at their defaults are left out, except `seed`.
+pub fn to_query(settings: &Settings, start: &StartOptions) -> String {
+    let defaults = Settings::default();
+    let mut pairs = vec![format!("seed={}", start.seed)];
+    if start.mode == Mode::Walk {
+        pairs.push("mode=walk".into());
+    }
+    let lighting = &settings.lighting;
+    if lighting.direction != defaults.lighting.direction {
+        let [x, y, z] = lighting.direction;
+        pairs.push(format!("light={x},{y},{z}"));
+    }
+    if lighting.intensity != defaults.lighting.intensity {
+        pairs.push(format!("intensity={}", lighting.intensity));
+    }
+    if lighting.ambient != defaults.lighting.ambient {
+        pairs.push(format!("ambient={}", lighting.ambient));
+    }
+    pairs.join("&")
+}
+
+fn set<T>(target: &mut T, value: Option<T>) -> bool {
+    value.map(|value| *target = value).is_some()
+}
+
+fn float(value: &str) -> Option<f32> {
+    value.parse().ok().filter(|v: &f32| v.is_finite())
+}
+
+fn floats<const N: usize>(value: &str) -> Option<[f32; N]> {
+    let parsed: Vec<f32> = value.split(',').map(float).collect::<Option<_>>()?;
+    parsed.try_into().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(query: &str) -> (Settings, StartOptions, Vec<String>) {
+        let mut settings = Settings::default();
+        let mut start = StartOptions::default();
+        let warnings = apply_query(query, &mut settings, &mut start);
+        (settings, start, warnings)
+    }
+
+    #[test]
+    fn empty_query_keeps_defaults() {
+        for query in ["", "?", "&&"] {
+            let (settings, start, warnings) = parse(query);
+            assert_eq!(start, StartOptions::default());
+            assert_eq!(
+                settings.lighting.ambient,
+                Settings::default().lighting.ambient
+            );
+            assert!(warnings.is_empty());
+        }
+    }
+
+    #[test]
+    fn applies_known_parameters() {
+        let (settings, start, warnings) =
+            parse("?seed=7&mode=walk&light=0,1,-0.5&intensity=2&ambient=0.3");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(
+            start,
+            StartOptions {
+                seed: 7,
+                mode: Mode::Walk
+            }
+        );
+        assert_eq!(settings.lighting.direction, [0.0, 1.0, -0.5]);
+        assert_eq!(settings.lighting.intensity, 2.0);
+        assert_eq!(settings.lighting.ambient, 0.3);
+    }
+
+    #[test]
+    fn warns_about_unknown_keys_and_bad_values_and_keeps_going() {
+        let (settings, start, warnings) =
+            parse("seed=x&wat=1&mode=fly&light=1,2&ambient=NaN&intensity=2");
+        assert_eq!(warnings.len(), 5, "{warnings:?}");
+        assert_eq!(start, StartOptions::default());
+        assert_eq!(
+            settings.lighting.direction,
+            Settings::default().lighting.direction
+        );
+        assert_eq!(settings.lighting.intensity, 2.0);
+    }
+
+    #[test]
+    fn to_query_round_trips() {
+        let (settings, start, _) = parse("seed=9&mode=walk&light=0.25,1,0&ambient=0.05");
+        let query = to_query(&settings, &start);
+        assert_eq!(query, "seed=9&mode=walk&light=0.25,1,0&ambient=0.05");
+        let (again, start_again, warnings) = parse(&query);
+        assert!(warnings.is_empty());
+        assert_eq!(start_again, start);
+        assert_eq!(again.lighting.direction, settings.lighting.direction);
+        assert_eq!(again.lighting.ambient, settings.lighting.ambient);
+        assert_eq!(
+            to_query(&Settings::default(), &StartOptions::default()),
+            "seed=1"
+        );
+    }
+}
